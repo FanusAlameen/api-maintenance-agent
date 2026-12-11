@@ -1,0 +1,23 @@
+# Decision record
+
+These are approved design decisions. Implementation and runtime verification are pending.
+
+| Decision | Reason and trade-off |
+|---|---|
+| Deliver a locally runnable Windows release | Reduces infrastructure work for a solo project. Monitoring pauses when the backend stops. |
+| Use one Express process and SQLite | A file database and in-process scheduler simplify startup. The design assumes one process owns scheduling. |
+| Use strict external host allowlisting and a separate in-process fixture | Limits outbound destinations and makes failure and recovery repeatable offline. Separate transport tests must cover real HTTP behavior. |
+| Prefer Native Fetch subject to destination enforcement | Keeps dependencies small. A verified connection boundary takes priority over client choice. |
+| Start with explicit check rules and bounded JSON field expectations | Rules are easy to explain and test. Rich schema validation and adaptive baselines can wait. |
+| Use two consecutive failures to open and two consecutive passes to recover | Reduces reactions to isolated failures. Confirmation takes more than one observation. |
+| Version check expectations and update check and incident state together | Keeps policy changes from appearing as recovery and prevents a recorded check from disagreeing with incident state after a partial write. |
+| Keep AI optional, advisory, and incident-scoped | Real monitoring remains available with no key. Limited evidence and human review keep the AI's conclusions and authority clear. |
+| Label simulated AI and separate findings into four sections | The operator can identify how an investigation was produced and distinguish verified observations from hypotheses, advice, and uncertainty. |
+
+## Details to confirm before implementation or release
+
+- Supported Node.js version, SQLite access approach, and package scripts.
+- Connection-time transport enforcement on the selected Node setup, and where the operator will configure the host allowlist.
+- Final probe and retention limits. Planning defaults are 10 endpoints, a 60-second interval, a 5-second timeout, and 30 days of routine check history.
+- Gemini model selection, free-tier availability, and data handling before sending real incident metadata.
+- Official lifecycle stage names and evidence instructions from the organiser.

@@ -1,0 +1,66 @@
+# Architecture
+
+## Components and data flow
+
+The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.
+
+```mermaid
+flowchart LR
+    UI["Dashboard"] --> API["Express API"]
+    API --> RUN["Scheduler and runner"]
+    RUN --> EXT["External HTTPS transport"]
+    RUN --> FIX["Built-in fixture"]
+    EXT --> RULES["Contract and incident rules"]
+    FIX --> RULES
+    RULES --> DB[("SQLite")]
+    API --> DB
+    API --> INV["Investigation service"]
+    INV --> TOOLS["Restricted evidence tools"]
+    TOOLS --> DB
+    INV --> AI["Optional provider"]
+```
+
+## Probe sources and checks
+
+- **External.** Registration always creates an external monitor. Match the normalized hostname against an exact, operator-managed allowlist. Require HTTPS on port 443, reject embedded credentials and credential-bearing query strings, and disable redirects. Deny private, loopback, link-local, and other non-public IPv4 and IPv6 destinations at the actual connection boundary. A separate DNS precheck is insufficient because the address can change before connection. Use Native Fetch only with a verified transport or egress control that preserves this policy. Keep external probing disabled until that boundary is verified.
+- **Demo.** An explicit demo mode seeds a server-owned fixture ID with no URL. The fixture generates status, timing, and body inputs in-process for fixed healthy, HTTP error, slow, and invalid-contract scenarios. It performs no network requests. Demo controls select predefined scenarios only. External registration and edit inputs cannot select fixture mode. Automated tests cover real HTTP behavior separately in an isolated environment.
+- **Evaluation.** Bound duration, response size, concurrency, and manual reruns. Evaluate expected HTTP status and latency. For configured JSON rules, parse a bounded response and require each field path to exist and match its type. Use property segments for nested object fields. Supported types are string, number, boolean, object, array, and null. Optionally compare exact scalar values without coercion, including false, zero, and null. Record precise failure categories without storing raw bodies.
+- **Scheduling.** Allow one in-flight run per monitor. Resume from persisted schedules after restarting and skip missed intervals. Keep health and last check time visible so the operator can identify stale observations.
+
+## Storage and incident lifecycle
+
+| Record | What it stores |
+|---|---|
+| Endpoint | Source, URL or server-owned fixture ID, expectations, configuration version, schedule, and pause state |
+| Check run | Endpoint, configuration version, trigger, time, duration, status when available, outcome, and sanitized reason |
+| Incident | Endpoint, configuration version, lifecycle state, timestamps, and durable opening and recovery evidence |
+| Investigation | Incident, provider, attempt status, evidence references, and validated findings and suggestions |
+
+An endpoint has many check runs and incidents. Each incident can have many investigation attempts. Enforce at most one open incident per endpoint. Write a completed check and its incident update in one database transaction. Keep compact evidence snapshots so routine check retention does not erase the basis for an incident.
+
+| Check outcome | Interpretation and effect |
+|---|---|
+| Pass | The endpoint met all configured expectations. Two consecutive passes under the incident's configuration recover an open incident. |
+| Endpoint failure | An allowed probe observed a failed expectation, timeout, DNS failure, or connection error. Two consecutive qualifying failures open an incident. |
+| Monitoring policy denial | A security rule blocked the probe. Show the policy issue, break the streak, and leave an open incident open. |
+| Scheduler failure | The monitor could not dispatch, run, or record its own work. Show stale results and report the scheduling or storage problem wherever reporting remains available. Break the streak when the gap is known, and leave an open incident open. |
+
+A pass resets a failure streak and a failure resets a recovery streak. Pausing, a known monitoring gap, and changes to check expectations break consecutive evidence. Changing expectations supersedes an open incident and restarts evaluation under the new version. A recovered incident records observed behavior under the same rules. The cause of recovery remains a separate question.
+
+## AI investigation
+
+The investigation service is bound to a specific incident and its endpoint. A backend dispatcher validates each call and applies a small call and output budget.
+
+| Tool | Input | Output and responsibility |
+|---|---|---|
+| `get_incident_details` | Incident ID matching the current investigation | State, expectations, timestamps, and sanitized opening and recovery evidence with check IDs. Establish the scope and observed symptoms. |
+| `get_endpoint_history` | Optional result limit, default 10 and capped at 25. The server supplies the endpoint from the incident. | Recent outcome summaries, configuration versions, durations, statuses, reason codes, and check IDs. Show patterns in recorded observations. |
+| `generate_diagnostic_tests` | Supported symptom category and evidence check IDs available in the current investigation | A bounded list of suggested manual checks from a backend catalog, with their purpose, expected observation, and evidence references. Test execution stays with the operator. |
+
+Render investigations in four distinct sections **Observed facts**, **Possible explanations**, **Recommendations**, and **Uncertainty**. Facts cite recorded check IDs. Explanations remain hypotheses. Recommendations are actions for human review. Uncertainty describes missing evidence and the limits of the investigation. Validate responses with Zod and ensure cited IDs belong to the supplied evidence.
+
+Give the model no database connection, shell, arbitrary fetch tool, or production write capability. Use only sanitized metadata in provider requests. Display simulated output with a persistent `Simulated AI` label and record its provider as simulated. Record a Gemini invocation only when an actual Gemini request was made. Missing keys, quota limits, and invalid AI output do not affect scheduling, incident creation, or recovery.
+
+## Local boundary
+
+Bind the MVP to loopback. Load Gemini credentials on the server from its environment. Exclude secrets and raw bodies from logs and evidence. Use the locally runnable release as the delivery target.
