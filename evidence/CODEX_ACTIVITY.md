@@ -2,6 +2,11 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Offline monitoring runner
+
+- **Outcome** — Added one-shot execution of reserved demo checks and bounded persistence retries. The runner uses local fixtures and the deterministic evaluator without an AI invocation.
+- **Verification** — All 13 focused runner tests and all 92 backend tests passed.
+
 ## December 15, 2026 · Transaction-aware completion
 
 - **Outcome** — Added ownership-checked completion with atomic history, eligible state and schedule updates, and claim release. The standalone append API retains transaction ownership.

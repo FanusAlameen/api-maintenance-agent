@@ -49,13 +49,16 @@ function evaluateJson(bodyText, expectations, diagnostics) {
 // An evaluation_error breaks consecutive evidence and never counts as a pass or failure.
 export function evaluateResponse(
   { expectedStatus, maxResponseTimeMs, jsonExpectations = [] },
-  { status, elapsedMs, bodyText },
+  { status, elapsedMs, bodyText } = {},
 ) {
   if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
     return { outcome: 'evaluation_error', diagnostics: [{ code: 'INVALID_ELAPSED_TIME' }] };
   }
   if (jsonExpectations.length > 0 && typeof bodyText !== 'string') {
     return { outcome: 'evaluation_error', diagnostics: [{ code: 'INVALID_BODY_TYPE' }] };
+  }
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
+    return { outcome: 'evaluation_error', diagnostics: [{ code: 'INVALID_HTTP_STATUS' }] };
   }
 
   const diagnostics = [];

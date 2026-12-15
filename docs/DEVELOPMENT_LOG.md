@@ -2,6 +2,10 @@
 
 ## December 15, 2026
 
+- Added the isolated offline monitoring runner. It verifies durable claims, rotates fixed demo scenarios, bounds execution, and retries the same completed observation after transient SQLite errors. The runner remains separate from the server lifecycle.
+- Ran 13 focused runner tests and all 92 backend tests successfully. Tests exercised expiry, cancellation, retry exhaustion, lost commit acknowledgement, stale claims, and diagnostic redaction.
+- Corrected local runner ownership across connections to the same database file. All 16 focused runner tests and all 95 backend tests passed. A separate Windows junction check verified that the alias and target share one file identity.
+
 - Added transaction-aware reservation completion. Valid claims record history, update eligible state and due times, and release the reservation together. Stale callbacks leave newer claims intact.
 - Ran 41 focused tests and all 71 backend tests successfully. Fault injection verified rollback during history insertion, schedule advancement, and reservation release. A retry after a lost commit acknowledgement left the newer claim intact.
 - Closed the tokenless reservation write path and protected shared history writes with a savepoint. Ran 45 focused tests and all 75 backend tests successfully, including owner completion after rejection and rollback when an outer caller catches a duplicate and commits.

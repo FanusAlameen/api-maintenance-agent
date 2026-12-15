@@ -3,7 +3,7 @@ import { endpointId } from '../endpoints/validation.js';
 
 const timestamp = z.iso.datetime({ precision: 3 });
 const sourceSchema = z.enum(['external', 'demo']);
-const evaluatorErrorCode = z.enum(['INVALID_ELAPSED_TIME', 'INVALID_BODY_TYPE']);
+const evaluatorErrorCode = z.enum(['INVALID_ELAPSED_TIME', 'INVALID_BODY_TYPE', 'INVALID_HTTP_STATUS']);
 const transportErrorCode = z.enum(['DNS_FAILURE', 'TLS_FAILURE', 'CONNECTION_FAILURE', 'TIMEOUT']);
 const ruleDiagnostic = z.strictObject({
   code: z.enum(['JSON_FIELD_MISSING', 'JSON_TYPE_MISMATCH', 'JSON_VALUE_MISMATCH']),
@@ -56,13 +56,14 @@ const runInput = checkRunEvidence.safeExtend({
 });
 
 const ownership = z.strictObject({ runId: endpointId, ownerToken: endpointId, processToken: endpointId });
+const claimIdentity = ownership.extend({
+  source: sourceSchema,
+  monitorId: endpointId,
+  monitorRevision: z.number().int().positive(),
+  checkSequence: z.number().int().positive(),
+});
 const completionOptions = z.strictObject({
-  claim: ownership.extend({
-    source: z.enum(['external', 'demo']),
-    monitorId: endpointId,
-    monitorRevision: z.number().int().positive(),
-    checkSequence: z.number().int().positive(),
-  }),
+  claim: claimIdentity,
   evidence: checkRunEvidence.refine(({ outcome }) => outcome !== 'scheduler_error', {
     path: ['outcome'], message: 'Scheduler faults cannot be completed as observations.',
   }),
@@ -181,27 +182,46 @@ export function releaseReservation(db, input) {
   ).run(runId, ownerToken, processToken).changes === 1;
 }
 
+function findReservation(db, claim) {
+  const { runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken } = claim;
+  return db.prepare(
+    'SELECT * FROM monitoring_reservations WHERE run_id = ? AND source = ? AND monitor_id = ? '
+    + 'AND monitor_revision = ? AND check_sequence = ? AND owner_token = ? AND process_token = ?',
+  ).get(runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken);
+}
+
+function missingReservationStatus(db, claim) {
+  const { runId, source, monitorId, monitorRevision, checkSequence } = claim;
+  if (db.prepare('SELECT 1 FROM monitoring_reservations WHERE run_id = ?').get(runId)) return 'stale_claim';
+  const existing = db.prepare(
+    'SELECT 1 FROM check_runs WHERE id = ? AND source = ? AND endpoint_id = ? '
+    + 'AND monitor_revision = ? AND check_sequence = ?',
+  ).get(runId, source, monitorId, monitorRevision, checkSequence);
+  return existing ? 'already_completed' : 'stale_claim';
+}
+
+// Execution preflight only. Completion repeats the ownership check inside its write transaction.
+export function inspectReservation(db, input) {
+  const claim = claimIdentity.parse(input);
+  const row = findReservation(db, claim);
+  if (!row) return { status: missingReservationStatus(db, claim) };
+  return {
+    status: 'active',
+    claim: {
+      runId: row.run_id, source: row.source, monitorId: row.monitor_id, monitorRevision: row.monitor_revision,
+      checkSequence: row.check_sequence, ownerToken: row.owner_token, processToken: row.process_token,
+    },
+  };
+}
+
 export function completeReservation(db, input) {
   const { claim, evidence, finalizedAt, intervalMs } = completionOptions.parse(input);
   const nextCheckAt = timestamp.parse(new Date(Date.parse(finalizedAt) + intervalMs).toISOString());
-  const { runId, ownerToken, processToken, source, monitorId, monitorRevision, checkSequence } = claim;
-  const identity = [runId, source, monitorId, monitorRevision, checkSequence];
+  const { runId, ownerToken, processToken } = claim;
 
   return writeTransaction(db, () => {
-    const reservation = db.prepare(
-      'SELECT * FROM monitoring_reservations WHERE run_id = ? AND source = ? AND monitor_id = ? '
-      + 'AND monitor_revision = ? AND check_sequence = ? AND owner_token = ? AND process_token = ?',
-    ).get(...identity, ownerToken, processToken);
-
-    if (!reservation) {
-      const active = db.prepare('SELECT 1 FROM monitoring_reservations WHERE run_id = ?').get(runId);
-      if (active) return { status: 'stale_claim' };
-      const existing = db.prepare(
-        'SELECT 1 FROM check_runs WHERE id = ? AND source = ? AND endpoint_id = ? '
-        + 'AND monitor_revision = ? AND check_sequence = ?',
-      ).get(...identity);
-      return { status: existing ? 'already_completed' : 'stale_claim' };
-    }
+    const reservation = findReservation(db, claim);
+    if (!reservation) return { status: missingReservationStatus(db, claim) };
 
     const run = insertCheckRunInTransaction(db, {
       ...evidence,

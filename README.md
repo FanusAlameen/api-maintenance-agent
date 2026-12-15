@@ -2,7 +2,7 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The local backend serves liveness and readiness checks and stores endpoint configurations in SQLite. Monitoring and the demo workflow are planned.
+**Current status.** The local backend serves liveness and readiness checks and stores endpoint configurations in SQLite. The offline monitoring runner can execute a claimed demo check in tests. Automatic scheduling and the interactive demo workflow are planned.
 
 ## Run the backend on Windows
 

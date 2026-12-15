@@ -14,9 +14,17 @@ const scenarios = new Map([
   ['contract-drift', { ...healthy, bodyText: '{"service":{"status":"degraded"}}' }],
 ]);
 
-export function runDemoCheck(scenario = 'healthy') {
+export function getDemoObservation(scenario = 'healthy') {
   const response = scenarios.get(scenario);
   if (!response) throw new Error('Unknown demo scenario.');
 
-  return { source: 'demo', scenario, ...evaluateResponse(expectations, response) };
+  return { ...response };
+}
+
+export function evaluateDemoObservation(observation) {
+  return evaluateResponse(expectations, observation);
+}
+
+export function runDemoCheck(scenario = 'healthy') {
+  return { source: 'demo', scenario, ...evaluateDemoObservation(getDemoObservation(scenario)) };
 }

@@ -48,7 +48,17 @@ Standalone appends reject a match on either the active run ID or the reserved so
 
 Once the original claim is gone, an exact matching history identity can acknowledge a completed write without changing state or releasing another claim. History keeps no ownership tokens, so this acknowledgement reports only that the observation exists. A stale callback with no matching history receives a stale-claim result.
 
-The lease is 30 seconds and assumes one scheduler process per database. Claim and completion helpers are available to tests and future integration. Adapter execution, persistence retry orchestration, and the runtime timer are separate work.
+The lease is 30 seconds and assumes one scheduler process per database.
+
+## Offline monitoring runner
+
+`createMonitoringRunner(db, options)` returns a function that accepts a reserved claim and an optional abort signal. It checks the stored ownership before executing and uses `completeReservation()` to verify it again when writing. Only the server-owned demo can execute. The stored dispatch sequence rotates through healthy, HTTP 500, slow, and contract drift. The evaluator uses the fixture's simulated response latency. History records the runner's measured monotonic duration and UTC observation timestamps.
+
+The adapter deadline defaults to 10 seconds. A timeout requests abort and records bounded `TIMEOUT` evidence. An abort records cancellation. A rejected adapter yields a sanitized internal failure and leaves the reservation for recovery. An adapter that ignores cancellation retains its local slot until it settles, and any late result is discarded. JavaScript timers cannot interrupt synchronous work.
+
+The local ownership registry uses the database file's device and file ID plus the monitor source and ID. Connections opened through `openDatabase()` share the registry across aliases to the same file. Each private `:memory:` database has its own identity. The runner supports ordinary database paths with a stable file ID and private in-memory databases. Keep the database file in place while its connections are open. The registry removes a database's entry when its last adapter and persistence operation settle.
+
+The runner retries transient SQLite busy, locked, and I/O failures using the same completed observation and claim. It defaults to three attempts with 50 ms and 100 ms delays. A lost acknowledgement can resolve against retained history. Exhaustion leaves an uncommitted claim available for recovery. The runtime scheduler and external transport are separate work.
 
 ## Planned components and data flow
 
