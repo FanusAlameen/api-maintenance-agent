@@ -32,6 +32,18 @@ Persistence validates evidence before opening a write transaction. A pass requir
 
 The runner must snapshot the display name only from the trusted registry record or fixed demo configuration. Response bodies, headers, URLs, exception messages, and AI output must never supply this field.
 
+## Durable monitoring claims
+
+Migration 003 adds the last reserved sequence alongside the last applied sequence, plus a persistent demo schedule and active reservations. The demo uses a fixed server-owned ID and has no registry row. Its claim identity includes the demo source. Registered endpoints are considered for claims only when the internal caller explicitly opts in.
+
+The claim store locks writes with `BEGIN IMMEDIATE` before checking capacity, selecting due monitors, and allocating sequences. It commits at most three active claims across both sources. Each reservation holds its monitor across revisions. A release requires the original run ID, owner token, and process token. Recovery releases only expired claims from other process tokens. It can defer a matching enabled monitor by five seconds without advancing history, health, or streaks. A committed sequence remains spent after release or recovery.
+
+Inserting history can also consume a sequence. For a matching enabled endpoint or the current demo fixture, a history insert raises the reserved counter only if its sequence is higher. SQLite applies that change in the same transaction as the insert and any eligible health update. Older revisions and rejected inserts cannot advance the counter. The applied sequence remains the separate marker for observations that affected health.
+
+A history insert must match an active reservation's run ID when source, monitor ID, revision, and sequence match that reservation. A reserved run ID also cannot be used for a different tuple. SQLite rejects either conflict before inserting history. Transaction-aware completion will separately verify owner and process tokens. Startup requires the reservation identity guard and both synchronization triggers. The [database compatibility policy](../README.md#database-compatibility) covers earlier drafts of migration 003.
+
+The lease is 30 seconds and assumes one scheduler process per database. Claim helpers are available to tests and future integration. Transaction-aware completion, execution, and the runtime timer are separate work.
+
 ## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.

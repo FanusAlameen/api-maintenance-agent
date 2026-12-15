@@ -2,9 +2,13 @@
 
 ## December 15, 2026
 
+- Added migration 003 and durable monitoring claims, including an offline demo schedule, process- and owner-token checks, a shared three-claim limit, and bounded recovery. No adapter execution or timer is wired in.
+- Ran 20 focused SQLite tests and all 50 backend tests successfully. The two-connection test exercised SQLite writer contention before commit and allocation against committed reservations after retry.
+- Added a database guard for active reservation identity and fail-closed startup for earlier version-3 drafts. All 26 focused tests and all 56 backend tests passed.
+
 - Added monitoring migration 002, internal endpoint revision and streak fields, and bounded check history operations. Late results remain historical evidence without updating stale, disabled, or deleted endpoints.
 - Ran the complete backend suite. All 40 tests passed, including upgrade and rollback of a version-1 database and persistence across reopening.
-- Addressed the persistence review with dispatch-sequence ordering and outcome-specific validation. The focused suite passed 12 tests and the full suite passed 42. The existing offline demo adapter is still untracked and must be included in the eventual Stage 2 commit.
+- Addressed the persistence review with dispatch-sequence ordering and outcome-specific validation. The focused suite passed 12 tests and the full suite passed 42. Stage 2 commit `e6f54af` includes the offline demo adapter at `server/src/monitoring/demo.js`.
 
 - Implemented the isolated monitoring response evaluator and four offline demo scenarios. The evaluator uses the registry's JSON rule format and returns fixed diagnostic codes and rule indexes.
 - Ran the complete backend suite. All 31 tests passed, including 11 new evaluator and demo tests. Scheduler, transport, monitoring storage, and integration remain pending.

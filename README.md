@@ -20,6 +20,13 @@ Use the bound loopback address or `localhost` with the backend's listener port. 
 
 Settings can come from the optional root `.env` file or the shell environment. Shell values take precedence. `HOST` accepts `127.0.0.1` or `::1`. `PORT` defaults to `3000`. `DATABASE_PATH` defaults to `server/data/agent.sqlite`, with parent directories created on startup. Git ignores the entire `server/data/` directory. Provide an absolute path to store the database elsewhere, or use a path relative to `server/`. Use a `.sqlite` filename for custom paths elsewhere inside the repository to match the Git ignore rules.
 
+### Database compatibility
+
+- **Fresh database.** Startup applies migrations 001 through 003 and installs the reservation and sequence triggers.
+- **Version 2.** Startup upgrades the existing database in a transaction. It preserves endpoint records and history and backfills the reserved sequence counters.
+- **Earlier draft version 3, disposable data.** Startup refuses an incomplete schema. Stop the backend and point `DATABASE_PATH` to a fresh file, such as `data/agent-stage3.sqlite`. Use this option after confirming the old file contains nothing you need. The old file can remain in place.
+- **Earlier draft version 3, data to preserve.** Stop the backend and retain a consistent SQLite backup, including any uncheckpointed WAL data. Keep that database offline until a separately versioned, transactional, tested repair is available. The repair must install the missing triggers, preserve history and active reservations, and set each current counter to at least the maximum of its existing reserved counter, applicable applied counter, active reservation sequence, and matching retained history. This release has no automatic draft repair. Keep `user_version` intact.
+
 ## PowerShell smoke test
 
 With the server running, open another PowerShell terminal and run the following. Adjust the address if you changed the host or port.

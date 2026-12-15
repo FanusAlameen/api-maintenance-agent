@@ -2,6 +2,11 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Durable monitoring reservation claims
+
+- **Outcome** — Added migration 003, a demo schedule, atomic claims, owner-checked release, and expired previous-process recovery.
+- **Verification** — 20 focused SQLite tests and all 50 backend tests passed, covering version-2 upgrades, commit rollback, competing file-backed connections, token checks, and sequence preservation on reopen.
+
 ## December 15, 2026 · Monitoring persistence
 
 - **Outcome** — Added transactional migration 002, revision-aware result recording, bounded history queries, and batch pruning.
