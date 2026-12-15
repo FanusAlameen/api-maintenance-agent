@@ -2,6 +2,13 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Monitoring evaluator and offline demo
+
+- **Request** — Implement the first isolated monitoring stage with deterministic evaluation, server-owned fixture responses, and focused tests.
+- **Outcome** — Added status, latency, and JSON rule evaluation and four offline scenarios. The demo uses the same evaluator and makes no model or network requests.
+- **Verification** — `npm.cmd --prefix server test` passed all 31 tests, including 11 new evaluator and demo tests.
+- **Review follow-up** — Added strict timing and body input checks and corrected empty-body classification. The complete suite rerun passed all 33 tests.
+
 ## December 15, 2026 · Endpoint Registry
 
 - **Request** — Implement approved endpoint CRUD with strict offline destination validation, an atomic ten-record limit, and a versioned SQLite migration.

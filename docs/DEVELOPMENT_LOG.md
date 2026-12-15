@@ -2,6 +2,10 @@
 
 ## December 15, 2026
 
+- Implemented the isolated monitoring response evaluator and four offline demo scenarios. The evaluator uses the registry's JSON rule format and returns fixed diagnostic codes and rule indexes.
+- Ran the complete backend suite. All 31 tests passed, including 11 new evaluator and demo tests. Scheduler, transport, monitoring storage, and integration remain pending.
+- Addressed evaluator review findings with a separate internal error outcome for invalid elapsed time or body type and JSON-specific whitespace handling. The complete backend suite passed all 33 tests.
+
 - Implemented the Endpoint Registry with SQLite-backed CRUD, offline hostname validation, and an atomic ten-record limit. Startup now applies a transactional schema migration while preserving existing database contents.
 - Ran the complete backend suite. All 18 tests passed, including URL validation, overlapping creates, and migration preservation, idempotency, and rollback. A loopback smoke test against the real startup entry point returned 201 for creation, 200 for retrieval, and 204 for deletion.
 - Hardened inbound Host validation and rejected the `localhost.localdomain` destination alias. The full suite passed all 20 tests after correcting the duplicate-header test client.

@@ -12,6 +12,14 @@ Startup applies ordered SQL migrations before listening. Migration 001 creates t
 
 The Express registry router validates write bodies with Zod and checks destinations against the operator's `ENDPOINT_ALLOWED_HOSTS`. The SQL module maps rows to validated API objects. IDs are UUIDs, timestamps are UTC text, and JSON field rules are stored as JSON arrays. An atomic conditional insert enforces the ten-record limit even for overlapping create requests. Registry fields describe configuration only.
 
+## Response evaluation and offline fixtures
+
+The response evaluator compares a completed response with validated endpoint expectations. It checks HTTP status, elapsed time, and JSON rules. JSON is parsed only when rules are present. Paths traverse own properties of JSON objects, and expected scalar values use exact equality. Diagnostics contain fixed codes and zero-based rule indexes. With the registry's ten-rule limit, one evaluation emits at most twelve diagnostics.
+
+Elapsed time must be a finite, nonnegative number. With JSON rules configured, the adapter must supply body text as a string and represent an empty body with an empty string. Invalid adapter input produces `evaluation_error`. Future monitoring state handling must treat it as a gap in evidence, break any consecutive streak, and leave the last established endpoint health state in place.
+
+The offline demo adapter supplies four fixed responses to the same evaluator and labels the result `source: demo`. The slow scenario supplies a simulated elapsed time. The adapter has no HTTP routes, network access, or model invocation. The future transport must enforce the approved 1 MiB cap before supplying body text to the evaluator.
+
 ## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.
@@ -35,7 +43,7 @@ flowchart LR
 ## Probe sources and checks
 
 - **External.** Registration stores an external configuration without making DNS or HTTP requests. Require HTTPS on port 443 and an exact normalized hostname from the operator allowlist. Reject localhost names, IP literals, embedded credentials, query strings, and fragments. Future probes must disable redirects and deny private, loopback, link-local, and other non-public IPv4 and IPv6 destinations at the actual connection boundary. A separate DNS precheck is insufficient because the address can change before connection. Use Native Fetch only with a verified transport or egress control that preserves this policy. Keep external probing disabled until that boundary is verified.
-- **Demo.** An explicit demo mode seeds a server-owned fixture ID with no URL. The fixture generates status, timing, and body inputs in-process for fixed healthy, HTTP error, slow, and invalid-contract scenarios. It performs no network requests. Demo controls select predefined scenarios only. External registration and edit inputs cannot select fixture mode. Automated tests cover real HTTP behavior separately in an isolated environment.
+- **Demo.** The integrated engine will default to offline demo mode and seed a server-owned fixture ID with no URL. The fixture generates status, timing, and body inputs in-process for fixed healthy, HTTP error, slow, and invalid-contract scenarios. It performs no network requests. Demo controls select predefined scenarios only. External registration and edit inputs cannot select fixture mode. Real HTTP transport tests belong to a later stage.
 - **Evaluation.** Bound duration, response size, concurrency, and manual reruns. Evaluate expected HTTP status and latency. For configured JSON rules, parse a bounded response and require each field path to exist and match its type. Use property segments for nested object fields. Supported types are string, number, boolean, object, array, and null. Optionally compare exact scalar values without coercion, including false, zero, and null. Record precise failure categories without storing raw bodies.
 - **Scheduling.** Allow one in-flight run per monitor. Resume from persisted schedules after restarting and skip missed intervals. Keep health and last check time visible so the operator can identify stale observations.
 
