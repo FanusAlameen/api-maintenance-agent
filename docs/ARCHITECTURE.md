@@ -20,6 +20,18 @@ Elapsed time must be a finite, nonnegative number. With JSON rules configured, t
 
 The offline demo adapter supplies four fixed responses to the same evaluator and labels the result `source: demo`. The slow scenario supplies a simulated elapsed time. The adapter has no HTTP routes, network access, or model invocation. The future transport must enforce the approved 1 MiB cap before supplying body text to the evaluator.
 
+## Monitoring persistence
+
+Migration 002 adds an internal revision, due time, health state, and consecutive success and failure counts to registry rows. Existing enabled endpoints are due immediately when monitoring starts. Disabled endpoints have no due time. URL, check expectation, and enabled-state changes advance the revision and reset the state and streaks. Renames preserve them. Registry request and response shapes are unchanged.
+
+The `check_runs` table stores completed results and display-name snapshots. History keeps endpoint IDs after registry deletion. One transaction saves each run and applies it only to a matching, enabled external revision. Superseded results and demo rows never change registry health. An `evaluation_error` breaks both streaks and preserves the last established state. Query limits default to 25 results and allow up to 100. Pruning accepts a cutoff and a bounded batch size. The scheduler will own due-time advancement and routine retention.
+
+The runner must reserve a unique, increasing `checkSequence` per endpoint revision **at dispatch**, retain that sequence for retries of the same check, and resume above previously reserved sequences after a restart. The endpoint stores the highest applied sequence and resets it when the revision changes. Only strictly higher sequences can affect state. Older or equal sequences with distinct run IDs remain in history without affecting state. A duplicate run ID rolls back the append. Sequence order is independent of wall-clock time and completion time. This policy keeps late evidence for inspection and does not replay it into current streaks. Sequence reservation and restart handling belong to the future scheduler.
+
+Persistence validates evidence before opening a write transaction. A pass requires HTTP status, a finite nonnegative elapsed time, and no failure diagnostics. A transport failure can omit HTTP status when it supplies one recognized transport diagnostic. Internal evaluator codes belong to `evaluation_error`.
+
+The runner must snapshot the display name only from the trusted registry record or fixed demo configuration. Response bodies, headers, URLs, exception messages, and AI output must never supply this field.
+
 ## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.

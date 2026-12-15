@@ -2,6 +2,10 @@
 
 ## December 15, 2026
 
+- Added monitoring migration 002, internal endpoint revision and streak fields, and bounded check history operations. Late results remain historical evidence without updating stale, disabled, or deleted endpoints.
+- Ran the complete backend suite. All 40 tests passed, including upgrade and rollback of a version-1 database and persistence across reopening.
+- Addressed the persistence review with dispatch-sequence ordering and outcome-specific validation. The focused suite passed 12 tests and the full suite passed 42. The existing offline demo adapter is still untracked and must be included in the eventual Stage 2 commit.
+
 - Implemented the isolated monitoring response evaluator and four offline demo scenarios. The evaluator uses the registry's JSON rule format and returns fixed diagnostic codes and rule indexes.
 - Ran the complete backend suite. All 31 tests passed, including 11 new evaluator and demo tests. Scheduler, transport, monitoring storage, and integration remain pending.
 - Addressed evaluator review findings with a separate internal error outcome for invalid elapsed time or body type and JSON-specific whitespace handling. The complete backend suite passed all 33 tests.

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 const migrations = [
   new URL('./migrations/001_create_endpoints.sql', import.meta.url),
+  new URL('./migrations/002_create_monitoring_history.sql', import.meta.url),
 ];
 
 export function migrateDatabase(db) {

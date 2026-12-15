@@ -13,6 +13,8 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 | Check incoming HTTP Host against the local listener | Restricts browser access through names that could resolve to loopback. The check uses the actual port so custom local ports work. |
 | Store at most ten endpoint records and allow hard deletion in the registry milestone | A conditional insert applies the cap atomically. Hard deletion is simple while no checks or incidents reference an endpoint. |
 | Version additive SQLite migrations with `PRAGMA user_version` | A transaction keeps schema changes and the version in sync and preserves existing data on failure. |
+| Retain check history after endpoint deletion and condition state updates on revision | A historical endpoint ID preserves completed evidence. Revision checks keep old results from changing current health or streaks. |
+| Order state updates by dispatch sequence within each endpoint revision | A persisted marker prevents late completions from overwriting newer evidence. Equal and older sequences remain available in history without affecting streaks. The scheduler must reserve sequences and preserve them across retries. |
 | Prefer Native Fetch subject to destination enforcement | Keeps dependencies small. A verified connection boundary takes priority over client choice. |
 | Start with explicit check rules and bounded JSON field expectations | Rules are easy to explain and test. Rich schema validation and adaptive baselines can wait. |
 | Use two consecutive failures to open and two consecutive passes to recover | Reduces reactions to isolated failures. Confirmation takes more than one observation. |

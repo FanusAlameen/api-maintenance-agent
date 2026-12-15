@@ -2,6 +2,12 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Monitoring persistence
+
+- **Outcome** — Added transactional migration 002, revision-aware result recording, bounded history queries, and batch pruning.
+- **Verification** — `npm.cmd --prefix server test` passed all 40 tests. Coverage includes schema rollback, file reopening, deleted-endpoint history, streak handling, and duplicate-run rollback.
+- **Review follow-up** — Verified that older and equal dispatch sequences remain historical, contradictory evidence is rejected before a transaction, and a recognized transport failure can be stored without an HTTP status. The complete suite passed all 42 tests.
+
 ## December 15, 2026 · Monitoring evaluator and offline demo
 
 - **Request** — Implement the first isolated monitoring stage with deterministic evaluation, server-owned fixture responses, and focused tests.
