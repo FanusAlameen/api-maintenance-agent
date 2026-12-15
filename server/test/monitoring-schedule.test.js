@@ -9,7 +9,7 @@ import { deleteEndpoint, insertEndpoint, updateEndpoint } from '../src/db/endpoi
 import { migrateDatabase } from '../src/db/migrate.js';
 import { appendCheckRun } from '../src/db/monitoring.js';
 import {
-  claimDueMonitors, listDueMonitors, recoverExpiredReservations, releaseReservation,
+  claimDueMonitors, completeReservation, listDueMonitors, recoverExpiredReservations, releaseReservation,
 } from '../src/db/monitoring-schedule.js';
 
 const now = '2200-01-01T00:00:00.000Z';
@@ -47,6 +47,18 @@ function result(db, id, checkSequence, overrides = {}) {
     id: randomUUID(), endpointId: id, source: 'external', monitorRevision: 1, checkSequence,
     endpointName: 'Example', startedAt: now, completedAt: now, elapsedMs: 0, httpStatus: 200,
     outcome: 'pass', diagnostics: [], ...overrides,
+  });
+}
+
+function finish(db, reservation) {
+  const { source, monitorId, monitorRevision, checkSequence } = reservation;
+  return completeReservation(db, {
+    claim: { ...owner(reservation), source, monitorId, monitorRevision, checkSequence },
+    evidence: {
+      startedAt: now, completedAt: now, elapsedMs: 0, httpStatus: 200, outcome: 'pass', diagnostics: [],
+    },
+    finalizedAt: now,
+    intervalMs: 60000,
   });
 }
 
@@ -177,15 +189,14 @@ test('revision changes reset counters and a claim still blocks the newer revisio
   updateEndpoint(db, { ...renamed, expectedStatus: 204 });
   assert.equal(schedule(db, endpoint.id).revision, 2);
   assert.equal(schedule(db, endpoint.id).reserved, 0);
-  const stale = result(db, endpoint.id, external.checkSequence, {
-    id: external.runId, monitorRevision: external.monitorRevision,
-  });
-  assert.equal(stale.stateApplied, false);
+  assert.deepEqual(claimDueMonitors(db, options), []);
+  const stale = finish(db, external);
+  assert.equal(stale.status, 'completed');
+  assert.equal(stale.run.stateApplied, false);
   assert.equal(schedule(db, endpoint.id).reserved, 0);
   assert.equal(schedule(db, endpoint.id).applied, 0);
   assert.equal(schedule(db, endpoint.id).health, 'unknown');
-  assert.deepEqual(claimDueMonitors(db, options), []);
-  assert.equal(releaseReservation(db, owner(external)), true);
+  assert.equal(releaseReservation(db, owner(external)), false);
   const [replacement] = claimDueMonitors(db, options);
   assert.equal(replacement.monitorRevision, 2);
   assert.equal(replacement.checkSequence, 1);
@@ -362,7 +373,9 @@ for (const source of ['external', 'demo']) {
 
     assert.equal(result(db, monitorId, 1, { source }).stateApplied, false);
     assert.deepEqual(currentState(), before);
-    const original = result(db, monitorId, claim.checkSequence, { source, id: claim.runId });
+    const completed = finish(db, claim);
+    assert.equal(completed.status, 'completed');
+    const original = completed.run;
     assert.equal(original.id, claim.runId);
     assert.equal(original.stateApplied, source === 'external');
     assert.equal(db.prepare('SELECT count(*) AS count FROM check_runs').get().count, 3);
@@ -370,9 +383,9 @@ for (const source of ['external', 'demo']) {
       assert.equal(schedule(db, monitorId).applied, 3);
       assert.equal(schedule(db, monitorId).successes, 2);
     } else {
-      assert.deepEqual(currentState(), before);
+      assert.deepEqual(currentState(), { ...before, next_check_at: '2200-01-01T00:01:00.000Z' });
     }
-    assert.equal(releaseReservation(db, owner(claim)), true);
+    assert.equal(releaseReservation(db, owner(claim)), false);
   });
 }
 

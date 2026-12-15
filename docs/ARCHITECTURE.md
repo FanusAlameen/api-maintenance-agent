@@ -40,9 +40,15 @@ The claim store locks writes with `BEGIN IMMEDIATE` before checking capacity, se
 
 Inserting history can also consume a sequence. For a matching enabled endpoint or the current demo fixture, a history insert raises the reserved counter only if its sequence is higher. SQLite applies that change in the same transaction as the insert and any eligible health update. Older revisions and rejected inserts cannot advance the counter. The applied sequence remains the separate marker for observations that affected health.
 
-A history insert must match an active reservation's run ID when source, monitor ID, revision, and sequence match that reservation. A reserved run ID also cannot be used for a different tuple. SQLite rejects either conflict before inserting history. Transaction-aware completion will separately verify owner and process tokens. Startup requires the reservation identity guard and both synchronization triggers. The [database compatibility policy](../README.md#database-compatibility) covers earlier drafts of migration 003.
+A history insert must match an active reservation's run ID when source, monitor ID, revision, and sequence match that reservation. A reserved run ID also cannot be used for a different tuple. SQLite rejects either conflict before inserting history. Startup requires the reservation identity guard and both synchronization triggers. The [database compatibility policy](../README.md#database-compatibility) covers earlier drafts of migration 003.
 
-The lease is 30 seconds and assumes one scheduler process per database. Claim helpers are available to tests and future integration. Transaction-aware completion, execution, and the runtime timer are separate work.
+Completion validates evidence before opening a write transaction. Inside the transaction it verifies the reservation, including owner and process tokens, and builds the history identity and name from the stored claim. It commits history, any eligible health and streak update, the next due time, and the claim release together. The next due time uses the supplied finalization time plus the check interval. Superseded, disabled, deleted, and older external results remain historical and leave the current schedule untouched. Demo completion updates only the matching demo schedule.
+
+Standalone appends reject a match on either the active run ID or the reserved source, monitor, revision, and sequence. Only `completeReservation()` can write a reserved observation through the application database API. The shared writer is private to the persistence module, and its savepoint rolls back history and health changes together if the write fails.
+
+Once the original claim is gone, an exact matching history identity can acknowledge a completed write without changing state or releasing another claim. History keeps no ownership tokens, so this acknowledgement reports only that the observation exists. A stale callback with no matching history receives a stale-claim result.
+
+The lease is 30 seconds and assumes one scheduler process per database. Claim and completion helpers are available to tests and future integration. Adapter execution, persistence retry orchestration, and the runtime timer are separate work.
 
 ## Planned components and data flow
 

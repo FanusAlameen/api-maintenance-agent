@@ -2,6 +2,11 @@
 
 ## December 15, 2026
 
+- Added transaction-aware reservation completion. Valid claims record history, update eligible state and due times, and release the reservation together. Stale callbacks leave newer claims intact.
+- Ran 41 focused tests and all 71 backend tests successfully. Fault injection verified rollback during history insertion, schedule advancement, and reservation release. A retry after a lost commit acknowledgement left the newer claim intact.
+- Closed the tokenless reservation write path and protected shared history writes with a savepoint. Ran 45 focused tests and all 75 backend tests successfully, including owner completion after rejection and rollback when an outer caller catches a duplicate and commits.
+- Made the transaction writer private so reserved history can only be written through atomic completion. Ran 46 focused tests and all 76 backend tests successfully.
+
 - Added migration 003 and durable monitoring claims, including an offline demo schedule, process- and owner-token checks, a shared three-claim limit, and bounded recovery. No adapter execution or timer is wired in.
 - Ran 20 focused SQLite tests and all 50 backend tests successfully. The two-connection test exercised SQLite writer contention before commit and allocation against committed reservations after retry.
 - Added a database guard for active reservation identity and fail-closed startup for earlier version-3 drafts. All 26 focused tests and all 56 backend tests passed.

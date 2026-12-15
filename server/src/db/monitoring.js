@@ -30,14 +30,7 @@ function hasConsistentEvidence({ elapsedMs, httpStatus, outcome, diagnostics }) 
   return !hasEvaluatorError && !hasTransportError;
 }
 
-const runInput = z.strictObject({
-  id: endpointId,
-  endpointId,
-  source: sourceSchema,
-  monitorRevision: z.number().int().positive(),
-  checkSequence: z.number().int().positive(),
-  // The runner must snapshot this from the registry or fixed demo configuration.
-  endpointName: z.string().trim().min(1).max(100),
+const checkRunEvidence = z.strictObject({
   startedAt: timestamp,
   completedAt: timestamp,
   elapsedMs: z.number().min(0).nullable(),
@@ -50,6 +43,33 @@ const runInput = z.strictObject({
   path: ['completedAt'], message: 'Completion must not precede the start.',
 }).refine(hasConsistentEvidence, {
   path: ['outcome'], message: 'Check evidence does not match its outcome.',
+});
+
+const runInput = checkRunEvidence.safeExtend({
+  id: endpointId,
+  endpointId,
+  source: sourceSchema,
+  monitorRevision: z.number().int().positive(),
+  checkSequence: z.number().int().positive(),
+  // The runner must snapshot this from the registry or fixed demo configuration.
+  endpointName: z.string().trim().min(1).max(100),
+});
+
+const ownership = z.strictObject({ runId: endpointId, ownerToken: endpointId, processToken: endpointId });
+const completionOptions = z.strictObject({
+  claim: ownership.extend({
+    source: z.enum(['external', 'demo']),
+    monitorId: endpointId,
+    monitorRevision: z.number().int().positive(),
+    checkSequence: z.number().int().positive(),
+  }),
+  evidence: checkRunEvidence.refine(({ outcome }) => outcome !== 'scheduler_error', {
+    path: ['outcome'], message: 'Scheduler faults cannot be completed as observations.',
+  }),
+  finalizedAt: timestamp,
+  intervalMs: z.number().int().positive(),
+}).refine(({ finalizedAt, evidence }) => finalizedAt >= evidence.completedAt, {
+  path: ['finalizedAt'], message: 'Finalization must not precede completion.',
 });
 
 const queryOptions = z.strictObject({
@@ -99,9 +119,21 @@ function updateCurrentState(db, run) {
     run.checkSequence).changes === 1;
 }
 
-export function appendCheckRun(db, input) {
+function rejectReservedObservation(db, run) {
+  // Migration 002 databases can contain history before the reservation table exists.
+  if (db.prepare('PRAGMA user_version').get().user_version < 3) return;
+  const conflict = db.prepare(
+    'SELECT 1 FROM monitoring_reservations WHERE run_id = ? OR '
+    + '(source = ? AND monitor_id = ? AND monitor_revision = ? AND check_sequence = ?)',
+  ).get(run.id, run.source, run.endpointId, run.monitorRevision, run.checkSequence);
+  if (conflict) throw new Error('Check run conflicts with an active monitoring reservation.');
+}
+
+// Keep the observation and its state changes atomic even if the outer caller catches an error.
+function insertCheckRunInTransaction(db, input) {
+  if (!db.isTransaction) throw new Error('Check history insertion requires a transaction.');
   const run = runInput.parse(input);
-  db.exec('BEGIN IMMEDIATE');
+  db.exec('SAVEPOINT monitoring_check_write');
   try {
     const stateApplied = updateCurrentState(db, run);
     db.prepare(
@@ -111,12 +143,90 @@ export function appendCheckRun(db, input) {
     ).run(run.id, run.endpointId, run.source, run.monitorRevision, run.checkSequence, run.endpointName, run.startedAt,
       run.completedAt, run.elapsedMs, run.httpStatus, run.outcome, JSON.stringify(run.diagnostics),
       Number(stateApplied));
-    db.exec('COMMIT');
+    db.exec('RELEASE SAVEPOINT monitoring_check_write');
     return { ...run, stateApplied };
+  } catch (error) {
+    if (db.isTransaction) {
+      db.exec('ROLLBACK TO SAVEPOINT monitoring_check_write');
+      db.exec('RELEASE SAVEPOINT monitoring_check_write');
+    }
+    throw error;
+  }
+}
+
+function writeTransaction(db, operation) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = operation();
+    db.exec('COMMIT');
+    return result;
   } catch (error) {
     if (db.isTransaction) db.exec('ROLLBACK');
     throw error;
   }
+}
+
+export function appendCheckRun(db, input) {
+  const run = runInput.parse(input);
+  return writeTransaction(db, () => {
+    rejectReservedObservation(db, run);
+    return insertCheckRunInTransaction(db, run);
+  });
+}
+
+export function releaseReservation(db, input) {
+  const { runId, ownerToken, processToken } = ownership.parse(input);
+  return db.prepare(
+    'DELETE FROM monitoring_reservations WHERE run_id = ? AND owner_token = ? AND process_token = ?',
+  ).run(runId, ownerToken, processToken).changes === 1;
+}
+
+export function completeReservation(db, input) {
+  const { claim, evidence, finalizedAt, intervalMs } = completionOptions.parse(input);
+  const nextCheckAt = timestamp.parse(new Date(Date.parse(finalizedAt) + intervalMs).toISOString());
+  const { runId, ownerToken, processToken, source, monitorId, monitorRevision, checkSequence } = claim;
+  const identity = [runId, source, monitorId, monitorRevision, checkSequence];
+
+  return writeTransaction(db, () => {
+    const reservation = db.prepare(
+      'SELECT * FROM monitoring_reservations WHERE run_id = ? AND source = ? AND monitor_id = ? '
+      + 'AND monitor_revision = ? AND check_sequence = ? AND owner_token = ? AND process_token = ?',
+    ).get(...identity, ownerToken, processToken);
+
+    if (!reservation) {
+      const active = db.prepare('SELECT 1 FROM monitoring_reservations WHERE run_id = ?').get(runId);
+      if (active) return { status: 'stale_claim' };
+      const existing = db.prepare(
+        'SELECT 1 FROM check_runs WHERE id = ? AND source = ? AND endpoint_id = ? '
+        + 'AND monitor_revision = ? AND check_sequence = ?',
+      ).get(...identity);
+      return { status: existing ? 'already_completed' : 'stale_claim' };
+    }
+
+    const run = insertCheckRunInTransaction(db, {
+      ...evidence,
+      id: reservation.run_id,
+      source: reservation.source,
+      endpointId: reservation.monitor_id,
+      monitorRevision: reservation.monitor_revision,
+      checkSequence: reservation.check_sequence,
+      endpointName: reservation.endpoint_name,
+    });
+    if (run.source === 'demo' && run.outcome !== 'superseded') {
+      db.prepare('UPDATE monitoring_demo_schedule SET next_check_at = ? '
+        + 'WHERE monitor_id = ? AND monitor_revision = ?')
+        .run(nextCheckAt, run.endpointId, run.monitorRevision);
+    } else if (run.stateApplied) {
+      db.prepare('UPDATE endpoints SET next_check_at = ? '
+        + 'WHERE id = ? AND enabled = 1 AND monitor_revision = ? AND last_applied_check_sequence = ?')
+        .run(nextCheckAt, run.endpointId, run.monitorRevision, run.checkSequence);
+    }
+
+    if (!releaseReservation(db, { runId, ownerToken, processToken })) {
+      throw new Error('Monitoring reservation release failed.');
+    }
+    return { status: 'completed', run };
+  });
 }
 
 export function listEndpointCheckRuns(db, id, options = {}) {

@@ -2,6 +2,13 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Transaction-aware completion
+
+- **Outcome** — Added ownership-checked completion with atomic history, eligible state and schedule updates, and claim release. The standalone append API retains transaction ownership.
+- **Verification** — 41 focused tests and all 71 backend tests passed, including fault-injected rollback and acknowledgement of an already committed run.
+- **Review follow-up** — Enforced active reservation ownership at the shared history writer and isolated its writes with a savepoint. All 45 focused tests and all 75 backend tests passed.
+- **Second review follow-up** — Made the writer private and verified rollback with duplicate history injected into a disposable database. All 46 focused tests and all 76 backend tests passed.
+
 ## December 15, 2026 · Durable monitoring reservation claims
 
 - **Outcome** — Added migration 003, a demo schedule, atomic claims, owner-checked release, and expired previous-process recovery.

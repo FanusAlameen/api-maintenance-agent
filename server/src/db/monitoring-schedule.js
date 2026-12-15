@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { endpointId } from '../endpoints/validation.js';
+import { releaseReservation } from './monitoring.js';
+
+export { completeReservation, releaseReservation } from './monitoring.js';
 
 const concurrencyCap = 3;
 const leaseMs = 30000;
@@ -12,7 +15,6 @@ const dueOptions = z.strictObject({
   includeExternal: z.boolean().default(false),
 });
 const claimOptions = dueOptions.extend({ processToken: endpointId });
-const ownership = z.strictObject({ runId: endpointId, ownerToken: endpointId, processToken: endpointId });
 const recoveryOptions = z.strictObject({
   now: timestamp,
   processToken: endpointId,
@@ -117,13 +119,6 @@ export function claimDueMonitors(db, input) {
         reservedAt: options.now, expiresAt };
     });
   });
-}
-
-export function releaseReservation(db, input) {
-  const { runId, ownerToken, processToken } = ownership.parse(input);
-  return db.prepare(
-    'DELETE FROM monitoring_reservations WHERE run_id = ? AND owner_token = ? AND process_token = ?',
-  ).run(runId, ownerToken, processToken).changes === 1;
 }
 
 function deferRecoveredMonitor(db, reservation, nextCheckAt) {
