@@ -2,6 +2,18 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Endpoint Registry
+
+- **Request** — Implement approved endpoint CRUD with strict offline destination validation, an atomic ten-record limit, and a versioned SQLite migration.
+- **Outcome** — Added configuration schemas, registry routes, prepared SQL, transactional startup migration, and automated coverage. No runtime model or endpoint network requests were used.
+- **Artifacts** — [Registry routes](../server/src/http/endpoints.js), [migration](../server/src/db/migrations/001_create_endpoints.sql), [CRUD tests](../server/test/endpoints.test.js), and [migration tests](../server/test/migrations.test.js).
+- **Verification** — `npm.cmd --prefix server test` passed all 18 tests. Startup smoke testing with in-memory SQLite returned POST 201, GET 200, and DELETE 204, and the process exited with code 0.
+
+## December 15, 2026 · Endpoint Registry security fixes
+
+- **Outcome** — Added direct Host validation before routing and rejected the `localhost.localdomain` alias in the shared hostname policy.
+- **Verification** — The complete suite passed all 20 tests. The new checks cover accepted local authorities, malformed and duplicate Host headers, no registry writes on rejection, and alias rejection during configuration, creation, and URL updates.
+
 ## December 15, 2026 · Backend foundation
 
 - **Request** — Implement the approved local backend with separate liveness and SQLite readiness routes, isolated tests, and PowerShell instructions.

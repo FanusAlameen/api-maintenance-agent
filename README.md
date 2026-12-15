@@ -2,7 +2,7 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The local backend starts an Express server, opens SQLite, and serves liveness and readiness checks. The monitoring and demo workflows are planned.
+**Current status.** The local backend serves liveness and readiness checks and stores endpoint configurations in SQLite. Monitoring and the demo workflow are planned.
 
 ## Run the backend on Windows
 
@@ -15,6 +15,8 @@ npm.cmd --prefix server start
 ```
 
 The default address is `http://127.0.0.1:3000`. Stop the foreground server with Ctrl+C. The backend stops accepting new connections and gives active requests up to five seconds to finish. It then closes any remaining HTTP connections before closing SQLite.
+
+Use the bound loopback address or `localhost` with the backend's listener port. For IPv6 loopback, use brackets as in `http://[::1]:3000`. The port can be omitted only on port 80.
 
 Settings can come from the optional root `.env` file or the shell environment. Shell values take precedence. `HOST` accepts `127.0.0.1` or `::1`. `PORT` defaults to `3000`. `DATABASE_PATH` defaults to `server/data/agent.sqlite`, with parent directories created on startup. Git ignores the entire `server/data/` directory. Provide an absolute path to store the database elsewhere, or use a path relative to `server/`. Use a `.sqlite` filename for custom paths elsewhere inside the repository to match the Git ignore rules.
 
@@ -30,6 +32,48 @@ Invoke-RestMethod http://127.0.0.1:3000/api/ready
 Expect HTTP 200 and `status = ok` from liveness. Expect HTTP 200 and `status = ready` from readiness. If an already running backend cannot read SQLite, readiness returns HTTP 503 with `status = unavailable`. Startup stops before listening if it cannot open and read the database.
 
 Run the automated suite from the repository root with `npm.cmd --prefix server test`. The suite uses in-memory or disposable SQLite databases and temporary loopback ports.
+
+## Endpoint registry
+
+Set `ENDPOINT_ALLOWED_HOSTS` in the root `.env` or in the PowerShell session that starts the backend. Use comma-separated exact hostnames. An empty list blocks registration. Restart the backend to apply configuration changes.
+
+```powershell
+$env:ENDPOINT_ALLOWED_HOSTS = 'api.example.test'
+$env:DATABASE_PATH = ':memory:'
+npm.cmd --prefix server start
+```
+
+In a second terminal, try all five routes. The example hostname does not need to exist because the registry only stores configuration. Remove the in-memory database override from the startup session to persist records on disk.
+
+```powershell
+$registry = 'http://127.0.0.1:3000/api/endpoints'
+$body = @{
+    name = 'Example API'
+    url = 'https://api.example.test/status'
+    expectedStatus = 200
+    maxResponseTimeMs = 750
+    jsonExpectations = @(@{ path = @('service', 'ready'); type = 'boolean'; expectedValue = $true })
+} | ConvertTo-Json -Depth 6
+$endpoint = Invoke-RestMethod $registry -Method Post -ContentType 'application/json' -Body $body
+Invoke-RestMethod $registry
+Invoke-RestMethod "$registry/$($endpoint.id)"
+Invoke-RestMethod "$registry/$($endpoint.id)" -Method Patch -ContentType 'application/json' -Body '{"enabled":false,"jsonExpectations":[]}'
+Invoke-WebRequest "$registry/$($endpoint.id)" -Method Delete | Select-Object StatusCode
+```
+
+| Route | Success |
+|---|---|
+| `POST /api/endpoints` | `201`, the endpoint object and its `Location` header |
+| `GET /api/endpoints` | `200`, an array including disabled records |
+| `GET /api/endpoints/:id` | `200`, the endpoint object |
+| `PATCH /api/endpoints/:id` | `200`, the updated object |
+| `DELETE /api/endpoints/:id` | `204`, empty body |
+
+The server assigns a UUID and UTC timestamps. The method defaults to `GET`, and records are enabled by default. Duplicate names and URLs are allowed. The registry holds up to ten records, including disabled ones. Supplying `jsonExpectations` in a PATCH replaces the whole list.
+
+Errors return an `error` object with `code` and `message`, plus `fields` where helpful. Common responses are `400` for invalid input or a denied destination, `404` for a missing record, `409` when the registry is full, `413` for a body over 32 KiB, and `415` for unsupported media or encoding.
+
+The URL policy requires HTTPS on port 443 and an exact normalized hostname. It rejects localhost names, IP literals, embedded credentials, query strings, and fragments. Changing a URL or enabling a record rechecks the allowlist. Records whose host is removed remain readable, disableable, and deletable. Registration performs no DNS lookups or outbound requests. Future monitoring requires connection-time destination enforcement and disabled redirects.
 
 ## Planned demonstration
 

@@ -2,18 +2,20 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { readConfig } from './config.js';
 import { checkDatabase, openDatabase } from './db/database.js';
+import { migrateDatabase } from './db/migrate.js';
 import { createApp } from './http/app.js';
 
 const shutdownGraceMs = 5000;
 
 async function start() {
-  const { host, port, databasePath } = readConfig();
+  const { host, port, databasePath, endpointAllowedHosts } = readConfig();
   const db = openDatabase(databasePath);
   let server;
 
   try {
     checkDatabase(db);
-    server = createServer(createApp(db));
+    migrateDatabase(db);
+    server = createServer(createApp(db, endpointAllowedHosts));
     server.listen(port, host);
     await once(server, 'listening');
   } catch (error) {

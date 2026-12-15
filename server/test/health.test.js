@@ -65,6 +65,7 @@ test('configuration applies safe defaults and accepts explicit overrides', () =>
     host: '::1',
     port: 4100,
     databasePath: ':memory:',
+    endpointAllowedHosts: new Set(),
   });
 });
 

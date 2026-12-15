@@ -1,9 +1,28 @@
 import express from 'express';
 import { checkDatabase } from '../db/database.js';
+import { createEndpointsRouter } from './endpoints.js';
 
-export function createApp(db) {
+function requireLocalHost(request, response, next) {
+  const { localAddress, localPort } = request.socket;
+  const localHost = localAddress === '::1' ? '[::1]' : localAddress;
+  const hosts = request.headersDistinct.host ?? [];
+  const authority = hosts.length === 1 ? hosts[0].toLowerCase() : '';
+  const allowed = (localHost === '127.0.0.1' || localHost === '[::1]')
+    && [localHost, 'localhost'].some((host) =>
+      authority === host + ':' + localPort || (localPort === 80 && authority === host));
+
+  if (!allowed) {
+    return response.status(400).json({
+      error: { code: 'INVALID_HOST', message: 'Invalid Host header.' },
+    });
+  }
+  next();
+}
+
+export function createApp(db, allowedHosts = new Set()) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(requireLocalHost);
   // Startup has already verified SQLite before this app begins serving requests.
   let databaseAvailable = true;
 
@@ -31,5 +50,6 @@ export function createApp(db) {
     response.json({ status: 'ready' });
   });
 
+  app.use('/api/endpoints', createEndpointsRouter(db, allowedHosts));
   return app;
 }

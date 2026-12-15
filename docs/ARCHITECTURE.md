@@ -4,9 +4,15 @@
 
 The startup module validates settings, opens a configurable SQLite file, and binds the Express app to loopback. App creation is separate, so tests can supply a disposable SQLite connection and choose a temporary port. `GET /api/health` confirms that Express can answer without querying the database. `GET /api/ready` reads the SQLite schema and returns a generic HTTP 503 if the read fails. Startup stops if the database cannot be opened and queried.
 
-## Components and data flow
-
 Readiness logs one sanitized local message when SQLite becomes unavailable and another after a successful check confirms recovery. Shutdown closes the listener, gives active requests five seconds to drain, and closes remaining HTTP connections before closing SQLite. Database access in the current routes is synchronous.
+
+## Endpoint registry
+
+Startup applies ordered SQL migrations before listening. Migration 001 creates the strict `endpoints` table. SQLite commits its DDL and `PRAGMA user_version` update together. Version 1 needs no schema changes on restart. A conflict rolls back and prevents startup.
+
+The Express registry router validates write bodies with Zod and checks destinations against the operator's `ENDPOINT_ALLOWED_HOSTS`. The SQL module maps rows to validated API objects. IDs are UUIDs, timestamps are UTC text, and JSON field rules are stored as JSON arrays. An atomic conditional insert enforces the ten-record limit even for overlapping create requests. Registry fields describe configuration only.
+
+## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.
 
@@ -28,7 +34,7 @@ flowchart LR
 
 ## Probe sources and checks
 
-- **External.** Registration always creates an external monitor. Match the normalized hostname against an exact, operator-managed allowlist. Require HTTPS on port 443, reject embedded credentials and credential-bearing query strings, and disable redirects. Deny private, loopback, link-local, and other non-public IPv4 and IPv6 destinations at the actual connection boundary. A separate DNS precheck is insufficient because the address can change before connection. Use Native Fetch only with a verified transport or egress control that preserves this policy. Keep external probing disabled until that boundary is verified.
+- **External.** Registration stores an external configuration without making DNS or HTTP requests. Require HTTPS on port 443 and an exact normalized hostname from the operator allowlist. Reject localhost names, IP literals, embedded credentials, query strings, and fragments. Future probes must disable redirects and deny private, loopback, link-local, and other non-public IPv4 and IPv6 destinations at the actual connection boundary. A separate DNS precheck is insufficient because the address can change before connection. Use Native Fetch only with a verified transport or egress control that preserves this policy. Keep external probing disabled until that boundary is verified.
 - **Demo.** An explicit demo mode seeds a server-owned fixture ID with no URL. The fixture generates status, timing, and body inputs in-process for fixed healthy, HTTP error, slow, and invalid-contract scenarios. It performs no network requests. Demo controls select predefined scenarios only. External registration and edit inputs cannot select fixture mode. Automated tests cover real HTTP behavior separately in an isolated environment.
 - **Evaluation.** Bound duration, response size, concurrency, and manual reruns. Evaluate expected HTTP status and latency. For configured JSON rules, parse a bounded response and require each field path to exist and match its type. Use property segments for nested object fields. Supported types are string, number, boolean, object, array, and null. Optionally compare exact scalar values without coercion, including false, zero, and null. Record precise failure categories without storing raw bodies.
 - **Scheduling.** Allow one in-flight run per monitor. Resume from persisted schedules after restarting and skip missed intervals. Keep health and last check time visible so the operator can identify stale observations.
@@ -70,3 +76,5 @@ Give the model no database connection, shell, arbitrary fetch tool, or productio
 ## Local boundary
 
 Bind the MVP to loopback. Load Gemini credentials on the server from its environment. Exclude secrets and raw bodies from logs and evidence. Use the locally runnable release as the delivery target.
+
+The API checks the direct HTTP Host header before routing. It accepts one header naming the actual loopback address or `localhost` at the listener's port. Port omission is allowed only on port 80. Forwarded host headers have no effect. The separate endpoint destination policy rejects `localhost.localdomain` and its trailing-dot form after normalization.

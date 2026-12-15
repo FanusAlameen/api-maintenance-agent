@@ -2,6 +2,10 @@
 
 ## December 15, 2026
 
+- Implemented the Endpoint Registry with SQLite-backed CRUD, offline hostname validation, and an atomic ten-record limit. Startup now applies a transactional schema migration while preserving existing database contents.
+- Ran the complete backend suite. All 18 tests passed, including URL validation, overlapping creates, and migration preservation, idempotency, and rollback. A loopback smoke test against the real startup entry point returned 201 for creation, 200 for retrieval, and 204 for deletion.
+- Hardened inbound Host validation and rejected the `localhost.localdomain` destination alias. The full suite passed all 20 tests after correcting the duplicate-header test client.
+
 - Started the backend foundation with Node.js 24, Express 5, Zod 4, and built-in SQLite. Added validated startup settings, automatic database directory creation, loopback binding, and separate liveness and readiness routes.
 - Added isolated tests and PowerShell run instructions. The first sandbox run passed two configuration tests and blocked three HTTP tests with loopback `EACCES`. With loopback access, all five tests passed.
 - Ran a PowerShell smoke check against a temporary nested database path. Both routes returned HTTP 200 and startup created the SQLite file. Monitoring and investigation remain pending.
