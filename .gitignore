@@ -9,6 +9,7 @@ dist/
 coverage/
 
 # Local databases and their sidecar files
+/server/data/
 *.sqlite
 *.sqlite3
 *.db

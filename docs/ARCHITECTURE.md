@@ -1,6 +1,12 @@
 # Architecture
 
+## Backend foundation
+
+The startup module validates settings, opens a configurable SQLite file, and binds the Express app to loopback. App creation is separate, so tests can supply a disposable SQLite connection and choose a temporary port. `GET /api/health` confirms that Express can answer without querying the database. `GET /api/ready` reads the SQLite schema and returns a generic HTTP 503 if the read fails. Startup stops if the database cannot be opened and queried.
+
 ## Components and data flow
+
+Readiness logs one sanitized local message when SQLite becomes unavailable and another after a successful check confirms recovery. Shutdown closes the listener, gives active requests five seconds to drain, and closes remaining HTTP connections before closing SQLite. Database access in the current routes is synchronous.
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.
 

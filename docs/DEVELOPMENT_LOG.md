@@ -1,5 +1,12 @@
 # Development log
 
+## December 15, 2026
+
+- Started the backend foundation with Node.js 24, Express 5, Zod 4, and built-in SQLite. Added validated startup settings, automatic database directory creation, loopback binding, and separate liveness and readiness routes.
+- Added isolated tests and PowerShell run instructions. The first sandbox run passed two configuration tests and blocked three HTTP tests with loopback `EACCES`. With loopback access, all five tests passed.
+- Ran a PowerShell smoke check against a temporary nested database path. Both routes returned HTTP 200 and startup created the SQLite file. Monitoring and investigation remain pending.
+- Addressed the backend review by capping HTTP shutdown at five seconds, ignoring the entire local database directory, and logging sanitized readiness transitions. All six tests passed. PowerShell Ctrl+C reached the SQLite close callback. A separate stalled-connection check forced the connection closed after 5,018 ms and exited cleanly after repeated shutdown events.
+
 ## December 11, 2026
 
 - Completed initial product planning and the documentation foundation for the approved local MVP. The foundation covers product scope, architecture, technical decisions, repository instructions, and hackathon evidence templates.

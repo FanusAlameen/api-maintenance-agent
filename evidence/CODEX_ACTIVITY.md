@@ -2,6 +2,19 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 15, 2026 · Backend foundation
+
+- **Request** — Implement the approved local backend with separate liveness and SQLite readiness routes, isolated tests, and PowerShell instructions.
+- **Outcome** — Created the ES module package and lockfile, validated configuration, SQLite startup, Express app, shutdown handler, and tests.
+- **Artifacts** — [Backend package](../server/package.json), [startup](../server/src/index.js), [routes](../server/src/http/app.js), and [test suite](../server/test/health.test.js).
+- **Verification** — `npm.cmd --prefix server test` passed all five tests with loopback access after the sandbox denied three HTTP connections. A separate PowerShell smoke check returned HTTP 200 from both routes and confirmed creation of a temporary SQLite file in a new directory.
+
+## December 15, 2026 · Backend review fixes
+
+- **Request** — Bound graceful shutdown, protect the local database directory, and log sanitized readiness transitions.
+- **Outcome** — Added a five-second HTTP grace period, a directory ignore rule, and transition-only logging. The client-facing readiness response remains generic.
+- **Verification** — `npm.cmd --prefix server test` passed six tests. PowerShell returned HTTP 200 for both routes, and Ctrl+C printed the shutdown confirmation after SQLite closed. A separate local check held a partial HTTP request open and emitted repeated shutdown events in the child process. The connection closed after 5,018 ms and the child exited with code 0.
+
 ## December 11, 2026 · Documentation foundation
 
 - **Request** — Create the project documentation, evidence templates, and local configuration foundation from the approved plan.

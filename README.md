@@ -2,19 +2,34 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The technical plan is approved and the documentation foundation is in place. Application code, dependencies, and runtime tests are pending.
+**Current status.** The local backend starts an Express server, opens SQLite, and serves liveness and readiness checks. The monitoring and demo workflows are planned.
 
-## Proposed local setup
+## Run the backend on Windows
 
-The target environment is Windows with PowerShell, Node.js, npm, and Git. The release will run locally and the demo will work without an external endpoint or AI key. Gemini will be optional and configured through the backend environment.
-
-The commands below are **pending implementation**. The supported Node version, scripts, and environment loading will be verified before release.
+Use PowerShell and Node.js 24.15.0 or later in the 24.x line. Run these commands from the repository root.
 
 ```powershell
-npm install
-Copy-Item .env.example .env
-npm run demo
+node --version
+npm.cmd --prefix server ci
+npm.cmd --prefix server start
 ```
+
+The default address is `http://127.0.0.1:3000`. Stop the foreground server with Ctrl+C. The backend stops accepting new connections and gives active requests up to five seconds to finish. It then closes any remaining HTTP connections before closing SQLite.
+
+Settings can come from the optional root `.env` file or the shell environment. Shell values take precedence. `HOST` accepts `127.0.0.1` or `::1`. `PORT` defaults to `3000`. `DATABASE_PATH` defaults to `server/data/agent.sqlite`, with parent directories created on startup. Git ignores the entire `server/data/` directory. Provide an absolute path to store the database elsewhere, or use a path relative to `server/`. Use a `.sqlite` filename for custom paths elsewhere inside the repository to match the Git ignore rules.
+
+## PowerShell smoke test
+
+With the server running, open another PowerShell terminal and run the following. Adjust the address if you changed the host or port.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/health
+Invoke-RestMethod http://127.0.0.1:3000/api/ready
+```
+
+Expect HTTP 200 and `status = ok` from liveness. Expect HTTP 200 and `status = ready` from readiness. If an already running backend cannot read SQLite, readiness returns HTTP 503 with `status = unavailable`. Startup stops before listening if it cannot open and read the database.
+
+Run the automated suite from the repository root with `npm.cmd --prefix server test`. The suite uses in-memory or disposable SQLite databases and temporary loopback ports.
 
 ## Planned demonstration
 
