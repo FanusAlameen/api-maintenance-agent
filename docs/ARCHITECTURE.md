@@ -60,6 +60,12 @@ The local ownership registry uses the database file's device and file ID plus th
 
 The runner retries transient SQLite busy, locked, and I/O failures using the same completed observation and claim. It defaults to three attempts with 50 ms and 100 ms delays. A lost acknowledgement can resolve against retained history. Exhaustion leaves an uncommitted claim available for recovery. The runtime scheduler and external transport are separate work.
 
+The runner result reports the observation outcome. The optional internal settlement callback fires once after database work finishes and the adapter settles. The runner releases the exact execution before notifying, and supplies an opaque receipt bound to the verified database, reservation and execution. A timeout can persist while the adapter still owns its execution slot.
+
+A lifecycle caller can supply a synchronous database access gate to cover inspection, completion retries and history lookups. Fencing prevents further admission, including after a retry wait. The gate reports when admitted database operations have returned, independently of adapter settlement. Exact failed-claim recovery uses the settlement receipt and the expired lease to release the matching reservation and defer its monitor in one transaction. Recovery preserves monitoring evidence and health state.
+
+Gated runs invoke the synchronous completion transaction directly within admission. Injectable persistence, including asynchronous hooks, is available to standalone runner calls.
+
 ## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.

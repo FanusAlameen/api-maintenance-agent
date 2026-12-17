@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { endpointId } from '../endpoints/validation.js';
-import { releaseReservation } from './monitoring.js';
+import { canRecoverExecution } from '../monitoring/ownership.js';
+import { getDatabaseIdentity } from './database.js';
+import { releaseReservation, reservationClaimSchema } from './monitoring.js';
 
 export { completeReservation, releaseReservation } from './monitoring.js';
 
@@ -19,6 +21,12 @@ const recoveryOptions = z.strictObject({
   now: timestamp,
   processToken: endpointId,
   limit: z.number().int().min(1).max(concurrencyCap).default(concurrencyCap),
+});
+const failedRecoveryOptions = z.strictObject({
+  claim: reservationClaimSchema.strip(),
+  now: timestamp,
+  processToken: endpointId,
+  receipt: z.unknown(),
 });
 
 function writeTransaction(db, operation) {
@@ -132,6 +140,27 @@ function deferRecoveredMonitor(db, reservation, nextCheckAt) {
     ? [nextCheckAt, id, revision]
     : [nextCheckAt, nextCheckAt, id, revision];
   db.prepare(sql).run(...params);
+}
+
+export function recoverFailedReservation(db, input) {
+  const { claim, now, processToken, receipt } = failedRecoveryOptions.parse(input);
+  if (claim.processToken !== processToken || !canRecoverExecution(getDatabaseIdentity(db), claim, receipt)) {
+    return false;
+  }
+
+  const nextCheckAt = futureTime(now, recoveryDelayMs);
+  return writeTransaction(db, () => {
+    const reservation = db.prepare(`
+      DELETE FROM monitoring_reservations
+      WHERE source = ? AND monitor_id = ? AND monitor_revision = ? AND check_sequence = ?
+        AND run_id = ? AND owner_token = ? AND process_token = ? AND expires_at <= ?
+      RETURNING source, monitor_id, monitor_revision
+    `).get(claim.source, claim.monitorId, claim.monitorRevision, claim.checkSequence,
+      claim.runId, claim.ownerToken, processToken, now);
+    if (!reservation) return false;
+    deferRecoveredMonitor(db, reservation, nextCheckAt);
+    return true;
+  });
 }
 
 export function recoverExpiredReservations(db, input) {

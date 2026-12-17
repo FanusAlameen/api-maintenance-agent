@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { getDatabaseIdentity } from '../db/database.js';
 import { completeReservation, inspectReservation } from '../db/monitoring.js';
 import { evaluateDemoObservation, getDemoObservation } from './demo.js';
+import { acquireExecution } from './ownership.js';
 
 const scenarios = ['healthy', 'http-500', 'slow', 'contract-drift'];
-const activeByDatabase = new Map();
 const runnerPolicy = z.strictObject({
   deadlineMs: z.number().int().min(1).max(10000),
   intervalMs: z.number().int().min(1).max(86400000),
@@ -86,13 +86,14 @@ export function createMonitoringRunner(db, {
   runnerPolicy.parse({ deadlineMs, intervalMs, persistenceAttempts, backoffMs });
   const databaseIdentity = getDatabaseIdentity(db);
 
-  return async function runClaim(reservation, { signal } = {}) {
+  return async function runClaim(reservation, { signal, onSettled, databaseGate } = {}) {
+    const access = (operation) => databaseGate ? databaseGate.run(operation) : operation();
     let inspected;
     try {
       const { runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken } = reservation ?? {};
-      inspected = inspectReservation(db, {
+      inspected = access(() => inspectReservation(db, {
         runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken,
-      });
+      }));
     } catch (error) {
       return { status: error instanceof z.ZodError ? 'invalid_claim' : 'persistence_failure' };
     }
@@ -100,16 +101,11 @@ export function createMonitoringRunner(db, {
     const { claim } = inspected;
     if (claim.source !== 'demo') return { status: 'unsupported_source' };
 
-    const key = `${claim.source}:${claim.monitorId}`;
-    let active = activeByDatabase.get(databaseIdentity);
-    if (!active) {
-      active = new Set();
-      activeByDatabase.set(databaseIdentity, active);
-    }
-    if (active.has(key)) return { status: 'in_flight' };
-    active.add(key);
+    const release = acquireExecution(databaseIdentity, claim);
+    if (!release) return { status: 'in_flight' };
     let adapterTask;
-    try {
+
+    async function executeClaim() {
       let request;
       try {
         const started = wallNow();
@@ -130,29 +126,45 @@ export function createMonitoringRunner(db, {
         return { status: 'adapter_error' };
       }
 
-      for (let attempt = 1; attempt <= persistenceAttempts; attempt++) {
-        try {
-          return await persist(db, request);
-        } catch (error) {
-          if (error instanceof z.ZodError) return { status: 'invalid_evidence' };
-          if (!isRetryable(error) || attempt === persistenceAttempts) {
-            // A non-retryable or exhausted call can still have committed before throwing.
-            const history = inspectReservation(db, claim);
-            return { status: history.status === 'already_completed' ? history.status : 'persistence_failure' };
+      try {
+        for (let attempt = 1; attempt <= persistenceAttempts; attempt++) {
+          try {
+            // Gated work must finish synchronously within admission.
+            if (databaseGate) return databaseGate.run(() => completeReservation(db, request));
+            return await persist(db, request);
+          } catch (error) {
+            if (databaseGate?.isFenced) return { status: 'persistence_failure' };
+            if (error instanceof z.ZodError) return { status: 'invalid_evidence' };
+            if (!isRetryable(error) || attempt === persistenceAttempts) {
+              // A non-retryable or exhausted call can still have committed before throwing.
+              const history = access(() => inspectReservation(db, claim));
+              return { status: history.status === 'already_completed' ? history.status : 'persistence_failure' };
+            }
+            await sleep(backoffMs * attempt);
           }
-          await sleep(backoffMs * attempt);
         }
+      } catch {
+        return { status: 'persistence_failure' };
       }
-    } catch {
-      return { status: 'persistence_failure' };
+    }
+
+    let result;
+    try {
+      result = await executeClaim();
+      return result;
     } finally {
-      // A timed-out adapter may ignore abort. Keep its local slot until it really settles.
-      const release = () => {
-        active.delete(key);
-        if (active.size === 0) activeByDatabase.delete(databaseIdentity);
+      const notify = () => {
+        const settlement = release(result?.status);
+        if (!settlement || !onSettled) return;
+        try {
+          // Observer failures do not alter the observation or escape from late settlement.
+          void Promise.resolve(onSettled(settlement)).catch(() => {});
+        } catch {
+          // A synchronous observer may throw as well.
+        }
       };
-      if (adapterTask) void adapterTask.then(release);
-      else release();
+      if (adapterTask) void adapterTask.then(notify);
+      else notify();
     }
   };
 }

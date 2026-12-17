@@ -56,14 +56,14 @@ const runInput = checkRunEvidence.safeExtend({
 });
 
 const ownership = z.strictObject({ runId: endpointId, ownerToken: endpointId, processToken: endpointId });
-const claimIdentity = ownership.extend({
+export const reservationClaimSchema = ownership.extend({
   source: sourceSchema,
   monitorId: endpointId,
   monitorRevision: z.number().int().positive(),
   checkSequence: z.number().int().positive(),
 });
 const completionOptions = z.strictObject({
-  claim: claimIdentity,
+  claim: reservationClaimSchema,
   evidence: checkRunEvidence.refine(({ outcome }) => outcome !== 'scheduler_error', {
     path: ['outcome'], message: 'Scheduler faults cannot be completed as observations.',
   }),
@@ -202,7 +202,7 @@ function missingReservationStatus(db, claim) {
 
 // Execution preflight only. Completion repeats the ownership check inside its write transaction.
 export function inspectReservation(db, input) {
-  const claim = claimIdentity.parse(input);
+  const claim = reservationClaimSchema.parse(input);
   const row = findReservation(db, claim);
   if (!row) return { status: missingReservationStatus(db, claim) };
   return {
