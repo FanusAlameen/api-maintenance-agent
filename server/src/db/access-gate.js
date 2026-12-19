@@ -2,6 +2,7 @@
 export function createDatabaseAccessGate() {
   let fenced = false;
   let active = 0;
+  let drained;
 
   return {
     run(operation) {
@@ -11,6 +12,10 @@ export function createDatabaseAccessGate() {
         return operation();
       } finally {
         active--;
+        if (active === 0 && drained) {
+          drained.resolve();
+          drained = undefined;
+        }
       }
     },
     fence() {
@@ -21,6 +26,11 @@ export function createDatabaseAccessGate() {
     },
     get isQuiescent() {
       return active === 0;
+    },
+    whenQuiescent() {
+      if (active === 0) return Promise.resolve();
+      drained ??= Promise.withResolvers();
+      return drained.promise;
     },
   };
 }

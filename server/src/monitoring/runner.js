@@ -86,7 +86,7 @@ export function createMonitoringRunner(db, {
   runnerPolicy.parse({ deadlineMs, intervalMs, persistenceAttempts, backoffMs });
   const databaseIdentity = getDatabaseIdentity(db);
 
-  return async function runClaim(reservation, { signal, onSettled, databaseGate } = {}) {
+  return async function runClaim(reservation, { signal, onAcquired, onSettled, databaseGate, invocation } = {}) {
     const access = (operation) => databaseGate ? databaseGate.run(operation) : operation();
     let inspected;
     try {
@@ -101,7 +101,7 @@ export function createMonitoringRunner(db, {
     const { claim } = inspected;
     if (claim.source !== 'demo') return { status: 'unsupported_source' };
 
-    const release = acquireExecution(databaseIdentity, claim);
+    const release = acquireExecution(databaseIdentity, claim, onAcquired, invocation);
     if (!release) return { status: 'in_flight' };
     let adapterTask;
 

@@ -18,6 +18,7 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 | Persist active monitoring claims separately from completed observations | A claim survives restart, consumes one of three shared slots, and keeps its sequence when abandoned. Recovering a claim preserves health and streaks because it supplies no endpoint observation. |
 | Complete a claimed observation in one SQLite transaction | History, eligible state, the next due time, and claim release commit together. An exact history match can acknowledge a retry after the original reservation is gone. |
 | Retry the completed observation without rerunning the adapter | Reusing the original evidence and run ID keeps retries from creating a second observation. A timed-out adapter retains its local slot until it settles. |
+| Share three execution slots per database across scheduler instances | A timeout can release a durable reservation while its adapter still runs. A shared ownership limit counts actual executions until settlement. |
 | Prefer Native Fetch subject to destination enforcement | Keeps dependencies small. A verified connection boundary takes priority over client choice. |
 | Start with explicit check rules and bounded JSON field expectations | Rules are easy to explain and test. Rich schema validation and adaptive baselines can wait. |
 | Use two consecutive failures to open and two consecutive passes to recover | Reduces reactions to isolated failures. Confirmation takes more than one observation. |

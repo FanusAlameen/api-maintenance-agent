@@ -2,6 +2,11 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 19, 2026 · Scheduler engine
+
+- **Outcome** — Implemented the independently testable offline scheduler and shared execution slots. Graceful and forced stopping use one lifecycle completion promise.
+- **Verification** — Passed 60 focused tests and all 125 backend tests. A disposable Windows junction and its target shared the three execution slots.
+
 ## December 15, 2026 · Offline monitoring runner
 
 - **Outcome** — Added one-shot execution of reserved demo checks and bounded persistence retries. The runner uses local fixtures and the deterministic evaluator without an AI invocation.

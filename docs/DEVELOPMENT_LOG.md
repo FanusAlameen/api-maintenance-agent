@@ -1,5 +1,10 @@
 # Development log
 
+## December 19, 2026
+
+- Implemented the isolated scheduler engine, shared execution capacity, exact acquisition and settlement tracking, bounded polling and recovery, and escalation from graceful to fenced forced stopping.
+- Phase A passed 34 focused tests and all 113 backend tests. Phase B passed 32 focused tests and all 113 backend tests. Phase C passed 60 focused tests and all 125 backend tests. A disposable Windows junction probe verified shared execution capacity.
+
 ## December 15, 2026
 
 - Added the isolated offline monitoring runner. It verifies durable claims, rotates fixed demo scenarios, bounds execution, and retries the same completed observation after transient SQLite errors. The runner remains separate from the server lifecycle.

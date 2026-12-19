@@ -8,7 +8,7 @@ import { migrateDatabase } from '../src/db/migrate.js';
 import { completeReservation } from '../src/db/monitoring.js';
 import { claimDueMonitors, recoverFailedReservation, releaseReservation } from '../src/db/monitoring-schedule.js';
 import { getDemoObservation } from '../src/monitoring/demo.js';
-import { acquireExecution, isMonitorInFlight } from '../src/monitoring/ownership.js';
+import { acquireExecution, availableExecutionSlots, isMonitorInFlight, matchesSettlement } from '../src/monitoring/ownership.js';
 import { createMonitoringRunner } from '../src/monitoring/runner.js';
 
 const now = '2200-01-01T00:00:00.000Z';
@@ -20,6 +20,45 @@ const fixture = {
   name: 'Example', url: 'https://api.example.test/', method: 'GET', expectedStatus: 200,
   maxResponseTimeMs: 750, jsonExpectations: [], enabled: true,
 };
+
+test('shared ownership caps three distinct executions and guards slot release', () => {
+  const identity = Symbol('database');
+  const claims = Array.from({ length: 4 }, () => ({ source: 'demo', monitorId: randomUUID() }));
+  const releases = claims.slice(0, 3).map((claim) => acquireExecution(identity, claim));
+  assert.equal(availableExecutionSlots(identity), 0);
+  assert.equal(acquireExecution(identity, claims[3]), null);
+  assert.equal(availableExecutionSlots(Symbol('other database')), 3);
+  const old = releases[0]('completed');
+  assert.equal(matchesSettlement(identity, claims[0], old.receipt, old.executionId), true);
+  const replacement = acquireExecution(identity, claims[3]);
+  assert.ok(replacement);
+  assert.equal(releases[0]('completed'), null);
+  assert.equal(availableExecutionSlots(identity), 0);
+  for (const release of [...releases.slice(1), replacement]) release('completed');
+  assert.equal(availableExecutionSlots(identity), 3);
+});
+
+test('acquisition notification errors cannot prevent execution or settlement', async (t) => {
+  for (const reject of [false, true]) {
+    const { db, claim, identity } = setup(t);
+    let acquired;
+    let settled;
+    const run = createMonitoringRunner(db, clock);
+    const result = await run(claim, {
+      onAcquired(event) {
+        acquired = event;
+        assert.equal(Object.isFrozen(event), true);
+        if (reject) return Promise.reject(new Error('private'));
+        throw new Error('private');
+      },
+      onSettled(event) { settled = event; },
+    });
+    assert.equal(result.status, 'completed');
+    assert.equal(acquired.executionId, settled.executionId);
+    assert.equal(matchesSettlement(identity, claim, settled.receipt, acquired.executionId), true);
+    assert.equal(availableExecutionSlots(identity), 3);
+  }
+});
 
 function setup(t, source = 'demo') {
   const db = openDatabase(':memory:');

@@ -66,6 +66,14 @@ A lifecycle caller can supply a synchronous database access gate to cover inspec
 
 Gated runs invoke the synchronous completion transaction directly within admission. Injectable persistence, including asynchronous hooks, is available to standalone runner calls.
 
+### Scheduler engine
+
+`createMonitoringScheduler(db, options)` runs the offline schedule independently of server startup. It polls immediately, uses one recursive timer with a one-second normal delay and bounded five-second error backoff, and claims only demo work. Missed intervals coalesce into one overdue check. Scheduler instances share a process token by default, and the ownership registry enforces three active executions per database across connections and scheduler instances.
+
+The engine joins the runner result with the exact acquisition and verified settlement receipt. Timeout and cancellation keep the execution slot until the adapter and database work finish. Current-process failure recovery waits for a matching eligible receipt and expired lease. A preflight failure without acquisition can retry the original reservation on a later poll.
+
+The scheduler moves from Created to Running, then Draining or Forcing, and finally Stopped. Graceful stopping cancels polling and waits for results, actual settlements, and database quiescence. Forced stopping escalates the same lifecycle promise, fences the gate before signalling cancellation, and waits for the active poll and admitted SQLite operations. Outstanding adapters retain ownership until their eventual settlement. The engine does not close SQLite. Server startup and shutdown wiring remain a separate step.
+
 ## Planned components and data flow
 
 The React dashboard uses Vite for development and builds, with Tailwind for styling. It calls an Express API in a single local Node.js process. Express validates incoming configuration with Zod. A scheduler hands due monitors to the same runner used for manual and verification checks. The runner selects the server-assigned probe source, evaluates the result, and persists the check and incident update together in SQLite. The browser reads health and history from Express. The scheduler continues while the backend is running.
