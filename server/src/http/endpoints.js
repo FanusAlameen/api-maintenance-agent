@@ -24,9 +24,12 @@ function validateBody(schema) {
   };
 }
 
-export function createEndpointsRouter(db, allowedHosts) {
+export function createEndpointsRouter(db, allowedHosts, databaseGate) {
   const router = express.Router();
   const parseJson = express.json({ limit: '32kb', inflate: false });
+  const access = (handler) => (request, response) => databaseGate
+    ? databaseGate.run(() => handler(request, response))
+    : handler(request, response);
 
   function requireJson(request, response, next) {
     const mediaType = request.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
@@ -53,21 +56,21 @@ export function createEndpointsRouter(db, allowedHosts) {
     next();
   });
 
-  router.post('/', requireJson, parseJson, validateBody(createEndpointInput), (request, response) => {
+  router.post('/', requireJson, parseJson, validateBody(createEndpointInput), access((request, response) => {
     if (!validateDestination(request.body, response)) return;
     const endpoint = insertEndpoint(db, request.body);
     if (!endpoint) return sendError(response, 409, 'REGISTRY_FULL', 'The endpoint limit is 10.');
     response.location('/api/endpoints/' + endpoint.id).status(201).json(endpoint);
-  });
+  }));
 
-  router.get('/', (_request, response) => response.json(listEndpoints(db)));
+  router.get('/', access((_request, response) => response.json(listEndpoints(db))));
 
-  router.get('/:id', (request, response) => {
+  router.get('/:id', access((request, response) => {
     const endpoint = findEndpoint(db, request.params.id);
     return endpoint ? response.json(endpoint) : notFound(response);
-  });
+  }));
 
-  router.patch('/:id', requireJson, parseJson, validateBody(patchEndpointInput), (request, response) => {
+  router.patch('/:id', requireJson, parseJson, validateBody(patchEndpointInput), access((request, response) => {
     const existing = findEndpoint(db, request.params.id);
     if (!existing) return notFound(response);
 
@@ -77,12 +80,12 @@ export function createEndpointsRouter(db, allowedHosts) {
       && !validateDestination(endpoint, response)) return;
     const updated = updateEndpoint(db, endpoint);
     return updated ? response.json(updated) : notFound(response);
-  });
+  }));
 
-  router.delete('/:id', (request, response) => {
+  router.delete('/:id', access((request, response) => {
     if (!deleteEndpoint(db, request.params.id)) return notFound(response);
     response.status(204).end();
-  });
+  }));
 
   router.use((_request, response) => notFound(response));
   router.use((error, _request, response, next) => {

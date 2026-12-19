@@ -2,6 +2,12 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 19, 2026 · Application lifecycle integration
+
+- **Outcome** — Connected SQLite, Express and the offline scheduler through one startup and shutdown coordinator. HTTP and monitoring can drain independently before SQLite closes.
+- **Verification** — Passed 13 lifecycle tests and all 141 backend tests. A disposable child-process CLI smoke test verified readiness and exit after an injected SIGTERM process event.
+- **Review follow-up** — Timer creation failure now triggers forced stopping. Timer cancellation and listener removal failures report fixed diagnostic codes while remaining cleanup continues. All 16 lifecycle tests and all 144 backend tests passed.
+
 ## December 19, 2026 · Scheduler engine
 
 - **Outcome** — Implemented the independently testable offline scheduler and shared execution slots. Graceful and forced stopping use one lifecycle completion promise.

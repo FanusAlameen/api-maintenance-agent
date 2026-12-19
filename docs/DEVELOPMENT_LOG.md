@@ -2,6 +2,10 @@
 
 ## December 19, 2026
 
+- Integrated the offline scheduler into the backend lifecycle. Startup migrates SQLite before admitting HTTP requests. Graceful stopping drains HTTP and monitoring under one five-second deadline, and forced stopping fences both database gates before cancellation.
+- All 13 lifecycle tests and all 141 backend tests passed. A disposable child-process CLI smoke test returned HTTP 200 from readiness, handled an injected SIGTERM process event and exited with code 0.
+- Guarded shutdown deadline creation, cancellation and listener removal after independent review. All 16 lifecycle tests and all 144 backend tests passed.
+
 - Implemented the isolated scheduler engine, shared execution capacity, exact acquisition and settlement tracking, bounded polling and recovery, and escalation from graceful to fenced forced stopping.
 - Phase A passed 34 focused tests and all 113 backend tests. Phase B passed 32 focused tests and all 113 backend tests. Phase C passed 60 focused tests and all 125 backend tests. A disposable Windows junction probe verified shared execution capacity.
 

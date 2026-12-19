@@ -2,7 +2,7 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The local backend serves liveness and readiness checks and stores endpoint configurations in SQLite. The offline monitoring runner can execute a claimed demo check in tests. Automatic scheduling and the interactive demo workflow are planned.
+**Current status.** The local backend serves liveness and readiness checks, stores endpoint configurations in SQLite, and automatically schedules the offline demo. The interactive demo workflow is planned.
 
 ## Run the backend on Windows
 
@@ -14,7 +14,7 @@ npm.cmd --prefix server ci
 npm.cmd --prefix server start
 ```
 
-The default address is `http://127.0.0.1:3000`. Stop the foreground server with Ctrl+C. The backend stops accepting new connections and gives active requests up to five seconds to finish. It then closes any remaining HTTP connections before closing SQLite.
+The default address is `http://127.0.0.1:3000`. Stop the foreground server with Ctrl+C. The backend stops accepting requests and scheduling checks, and gives active HTTP and monitoring work up to five seconds to finish. A second signal or the deadline fences database access, cancels monitoring, and closes remaining connections before SQLite closes.
 
 Use the bound loopback address or `localhost` with the backend's listener port. For IPv6 loopback, use brackets as in `http://[::1]:3000`. The port can be omitted only on port 80.
 

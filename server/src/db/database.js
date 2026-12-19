@@ -22,7 +22,11 @@ export function openDatabase(path) {
     }
     return db;
   } catch (error) {
-    db.close();
+    try {
+      db.close();
+    } catch {
+      console.error('SQLite cleanup failed.');
+    }
     throw error;
   }
 }

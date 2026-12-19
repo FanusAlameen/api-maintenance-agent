@@ -4,7 +4,11 @@
 
 The startup module validates settings, opens a configurable SQLite file, and binds the Express app to loopback. App creation is separate, so tests can supply a disposable SQLite connection and choose a temporary port. `GET /api/health` confirms that Express can answer without querying the database. `GET /api/ready` reads the SQLite schema and returns a generic HTTP 503 if the read fails. Startup stops if the database cannot be opened and queried.
 
-Readiness logs one sanitized local message when SQLite becomes unavailable and another after a successful check confirms recovery. Shutdown closes the listener, gives active requests five seconds to drain, and closes remaining HTTP connections before closing SQLite. Database access in the current routes is synchronous.
+Readiness logs one sanitized local message when SQLite becomes unavailable and another after a successful check confirms recovery. The application lifecycle owns SQLite, the loopback listener and the scheduler. It migrates before listening, prepares the scheduler before accepting requests, and starts monitoring before enabling HTTP admission. Startup failures clean up resources already constructed.
+
+HTTP handlers and the scheduler have separate synchronous database admission gates under one lifecycle owner. Graceful stopping closes the listener and stops scheduler polling immediately, while admitted requests and monitoring executions can finish. The scheduler may finish before HTTP drains, so each gate fences independently. The lifecycle closes SQLite once both paths are finished and both gates are quiescent.
+
+The first SIGINT or SIGTERM starts one graceful shutdown with a five-second deadline. The next signal or the deadline escalates the same completion promise, fences both gates before cancelling monitoring and destroying remaining HTTP connections, and waits for admitted database operations to return. An adapter that ignores cancellation may remain unsettled, but its late result cannot touch SQLite. The command-line entry point exits after forced cleanup. Synchronous operations must return before the event loop can service the deadline. Lifecycle failures preserve the primary error internally and report cleanup failures using fixed diagnostic codes.
 
 ## Endpoint registry
 
@@ -72,7 +76,7 @@ Gated runs invoke the synchronous completion transaction directly within admissi
 
 The engine joins the runner result with the exact acquisition and verified settlement receipt. Timeout and cancellation keep the execution slot until the adapter and database work finish. Current-process failure recovery waits for a matching eligible receipt and expired lease. A preflight failure without acquisition can retry the original reservation on a later poll.
 
-The scheduler moves from Created to Running, then Draining or Forcing, and finally Stopped. Graceful stopping cancels polling and waits for results, actual settlements, and database quiescence. Forced stopping escalates the same lifecycle promise, fences the gate before signalling cancellation, and waits for the active poll and admitted SQLite operations. Outstanding adapters retain ownership until their eventual settlement. The engine does not close SQLite. Server startup and shutdown wiring remain a separate step.
+The scheduler moves from Created to Running, then Draining or Forcing, and finally Stopped. Graceful stopping cancels polling and waits for results, actual settlements, and database quiescence. Forced stopping escalates the same lifecycle promise, fences the gate before signalling cancellation, and waits for the active poll and admitted SQLite operations. Outstanding adapters retain ownership until their eventual settlement. The application lifecycle starts and stops the scheduler and owns SQLite closure.
 
 ## Planned components and data flow
 

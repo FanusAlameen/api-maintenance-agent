@@ -19,10 +19,16 @@ function requireLocalHost(request, response, next) {
   next();
 }
 
-export function createApp(db, allowedHosts = new Set()) {
+export function createApp(db, allowedHosts = new Set(), { databaseGate, isAccepting = () => true } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(requireLocalHost);
+  app.use((_request, response, next) => {
+    if (!isAccepting()) {
+      return response.status(503).json({ error: { code: 'UNAVAILABLE', message: 'Backend is unavailable.' } });
+    }
+    next();
+  });
   // Startup has already verified SQLite before this app begins serving requests.
   let databaseAvailable = true;
 
@@ -33,7 +39,8 @@ export function createApp(db, allowedHosts = new Set()) {
   app.get('/api/ready', (_request, response) => {
     response.set('Cache-Control', 'no-store');
     try {
-      checkDatabase(db);
+      if (databaseGate) databaseGate.run(() => checkDatabase(db));
+      else checkDatabase(db);
     } catch {
       if (databaseAvailable) {
         console.warn('Readiness check failed: SQLite is unavailable.');
@@ -50,6 +57,6 @@ export function createApp(db, allowedHosts = new Set()) {
     response.json({ status: 'ready' });
   });
 
-  app.use('/api/endpoints', createEndpointsRouter(db, allowedHosts));
+  app.use('/api/endpoints', createEndpointsRouter(db, allowedHosts, databaseGate));
   return app;
 }

@@ -6,6 +6,7 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 |---|---|
 | Deliver a locally runnable Windows release | Reduces infrastructure work for a solo project. Monitoring pauses when the backend stops. |
 | Use one Express process and SQLite | A file database and in-process scheduler simplify startup. The design assumes one process owns scheduling. |
+| Coordinate HTTP and scheduler database admission through one lifecycle | Independent gates allow either component to finish draining first. Forced shutdown fences both gates before cancellation and closes SQLite after admitted database work returns. |
 | Use Node.js 24.15 or later in the 24.x line and built-in `node:sqlite` | Windows setup needs no separate SQLite driver. The release-candidate API may change, and synchronous queries should stay short so Express can continue handling requests. |
 | Separate process liveness from database readiness | A running HTTP process can respond while its database is unavailable. Independent routes make that distinction visible. |
 | Use strict external host allowlisting and a separate in-process fixture | Limits outbound destinations and makes failure and recovery repeatable offline. Separate transport tests must cover real HTTP behavior. |
