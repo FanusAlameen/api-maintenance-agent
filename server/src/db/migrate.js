@@ -4,6 +4,7 @@ const migrations = [
   new URL('./migrations/001_create_endpoints.sql', import.meta.url),
   new URL('./migrations/002_create_monitoring_history.sql', import.meta.url),
   new URL('./migrations/003_create_monitoring_reservations.sql', import.meta.url),
+  new URL('./migrations/004_create_incidents.sql', import.meta.url),
 ];
 
 export function migrateDatabase(db) {

@@ -2,7 +2,7 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The local backend serves liveness and readiness checks, stores endpoint configurations in SQLite, and automatically schedules the offline demo and enabled external endpoints. The interactive demo workflow is planned.
+**Current status.** The local backend serves liveness and readiness checks, stores endpoint configurations in SQLite, automatically schedules the offline demo and enabled external endpoints, and records and exposes incidents for registered endpoints. The interactive demo workflow is planned.
 
 ## Run the backend on Windows
 
@@ -22,7 +22,8 @@ Settings can come from the optional root `.env` file or the shell environment. S
 
 ### Database compatibility
 
-- **Fresh database.** Startup applies migrations 001 through 003 and installs the reservation and sequence triggers.
+- **Fresh database.** Startup applies migrations 001 through 004 and installs the reservation, sequence and incident triggers.
+- **Complete version 3.** Migration 004 adds incidents and associates future observations without rewriting existing history. Startup preserves all existing records.
 - **Version 2.** Startup upgrades the existing database in a transaction. It preserves endpoint records and history and backfills the reserved sequence counters.
 - **Earlier draft version 3, disposable data.** Startup refuses an incomplete schema. Stop the backend and point `DATABASE_PATH` to a fresh file, such as `data/agent-stage3.sqlite`. Use this option after confirming the old file contains nothing you need. The old file can remain in place.
 - **Earlier draft version 3, data to preserve.** Stop the backend and retain a consistent SQLite backup, including any uncheckpointed WAL data. Keep that database offline until a separately versioned, transactional, tested repair is available. The repair must install the missing triggers, preserve history and active reservations, and set each current counter to at least the maximum of its existing reserved counter, applicable applied counter, active reservation sequence, and matching retained history. This release has no automatic draft repair. Keep `user_version` intact.
@@ -89,6 +90,30 @@ Set `ENDPOINT_ALLOWED_HOSTS` to the comma-separated hostnames you operate or are
 Checks repeat at 60-second intervals and share three active execution slots with the offline demo. Each probe validates DNS answers, connects to one validated public address using HTTPS, and verifies the registered hostname. Redirects are evaluated as responses without following their Location. Connection establishment has a five-second deadline and the total probe has a ten-second deadline. Streaming responses are capped at 1 MiB. No response bodies, headers or resolved addresses are stored.
 
 The transport rejects special-purpose IP ranges and unallocated IPv6 prefixes conservatively. Local DNS configuration, network routing and trust-store management remain operator responsibilities. The backend uses the system resolver and configured trusted certificate authorities. The local TLS tests use an intentionally public, test-only certificate and key with an injected loopback connection.
+
+## Incident API
+
+Two consecutive failing checks open an incident for an enabled registered endpoint, including an endpoint whose initial state was unknown. Subsequent qualifying observations are linked to the incident. Two consecutive successful checks resolve it. Changing the monitored contract supersedes an open incident without recording recovery. Disabling or deleting a record preserves historical incidents; re-enabling starts fresh evidence streaks.
+
+| Route | Success |
+|---|---|
+| `GET /api/incidents` | `200`, page of incident summaries, newest opening first |
+| `GET /api/incidents/:id` | `200`, incident summary including triggering and recovery checks |
+| `GET /api/incidents/:id/history` | `200`, page of linked checks, chronological completion order |
+
+List filters include `status=open`, `status=resolved`, `status=superseded` and `endpointId=<UUID>`. List and history accept `limit` (default 25, maximum 100) and `offset` (default zero, maximum 1000000). Pages contain `items`, `limit`, `offset` and `hasMore`. An invalid ID or query returns `400 INVALID_INPUT`; a missing incident returns `404 NOT_FOUND`. Incident summaries have `openedAt`, `closedAt` and `resolvedAt` (UTC or null), `monitorRevision`, endpoint identity/name and the bounded `triggeringCheck` and nullable `recoveryCheck` evidence.
+
+```powershell
+$incidents = 'http://127.0.0.1:3000/api/incidents'
+$page = Invoke-RestMethod "$incidents`?status=open&limit=25"
+if ($page.items.Count -gt 0) {
+    $id = $page.items[0].id
+    Invoke-RestMethod "$incidents/$id"
+    Invoke-RestMethod "$incidents/$id/history"
+}
+```
+
+Routine pruning excludes incident-linked checks, including opening and recovery evidence. The current offline demo remains a separate monitoring source and does not create incidents for registered endpoints. No AI service is involved in the incident lifecycle.
 
 ## Planned demonstration
 

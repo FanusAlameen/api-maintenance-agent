@@ -97,7 +97,7 @@ test('migration 003 backfills the current revision from both applied and retaine
   result(db, demoId, 20, { source: 'demo', monitorRevision: 2 });
 
   migrateDatabase(db);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
   assert.equal(schedule(db, first.id).reserved, 12);
   assert.equal(schedule(db, first.id).applied, 8);
   assert.equal(schedule(db, second.id).reserved, 9);
@@ -120,7 +120,7 @@ test('migration 003 rolls back its tables, trigger and schema version on commit 
     get isTransaction() { return db.isTransaction; },
     exec(sql) {
       if (sql === 'COMMIT') {
-        assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+        assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
         assert.equal(schedule(db, endpoint.id).reserved, 0);
         throw new Error('Simulated migration commit failure');
       }
@@ -391,7 +391,9 @@ for (const source of ['external', 'demo']) {
 
 test('startup refuses a draft version 3 without silently changing schema or records', (t) => {
   const db = setup(t);
-  migrateDatabase(db);
+  versionTwo(db);
+  db.exec(readFileSync(new URL('../src/db/migrations/003_create_monitoring_reservations.sql', import.meta.url), 'utf8'));
+  db.exec('PRAGMA user_version = 3');
   const endpoint = insertEndpoint(db, configuration);
   const recorded = result(db, endpoint.id, 7);
   const before = schedule(db, endpoint.id);
@@ -401,6 +403,7 @@ test('startup refuses a draft version 3 without silently changing schema or reco
   assert.throws(() => migrateDatabase(db), /Incomplete monitoring migration 003/);
   assert.equal(db.isTransaction, false);
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'incidents'").get(), undefined);
   assert.equal(db.prepare('SELECT check_sequence FROM check_runs WHERE id = ?')
     .get(recorded.id).check_sequence, 7);
   assert.deepEqual(schedule(db, endpoint.id), before);

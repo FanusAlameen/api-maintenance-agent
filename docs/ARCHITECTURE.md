@@ -122,16 +122,21 @@ HTTP status, latency and JSON use the deterministic evaluator. Connection, DNS, 
 | Incident | Endpoint, configuration version, lifecycle state, timestamps, and durable opening and recovery evidence |
 | Investigation | Incident, provider, attempt status, evidence references, and validated findings and suggestions |
 
-An endpoint has many check runs and incidents. Each incident can have many investigation attempts. Enforce at most one open incident per endpoint. Write a completed check and its incident update in one database transaction. Keep compact evidence snapshots so routine check retention does not erase the basis for an incident.
+An endpoint has many check runs and incidents. Each incident can have many future investigation attempts. Migration 004 adds a STRICT `incidents` table, a unique partial index enforcing one open incident per endpoint, and a nullable `check_runs.incident_id` reference. Endpoint identity and name are historical snapshots. There is no cascading endpoint foreign key. The triggering and recovery check IDs reference persisted evidence, and routine pruning excludes linked checks. The linked history can grow during long incidents; API access is paginated. Existing version-3 history remains intact and incidents are not reconstructed retrospectively. An already failing endpoint can open an incident on its next eligible failing observation.
+
+The existing monitoring update determines health and streaks. Only state-applied external observations enter incident processing, within the same savepoint and outer completion transaction as history, due-time advancement and reservation release. A qualifying failure when health is failing creates the episode if none exists, retaining the immediately preceding applied failure if available. Subsequent eligible checks attach to the same incident. The confirming successful check resolves it when the existing health rules establish healthy state. Duplicate completion acknowledges the retained observation without reopening or resolving again. Demo, stale and superseded observations cannot change incidents.
 
 | Check outcome | Interpretation and effect |
 |---|---|
-| Pass | The endpoint met all configured expectations. Two consecutive passes under the incident's configuration recover an open incident. |
+| Pass | The endpoint met all configured expectations. Two consecutive passes under the current resumed or unchanged configuration recover an open incident. |
 | Endpoint failure | An allowed probe observed a failed expectation, timeout, DNS failure, or connection error. Two consecutive qualifying failures open an incident. |
 | Monitoring policy denial | A security rule blocked the probe. Show the policy issue, break the streak, and leave an open incident open. |
-| Scheduler failure | The monitor could not dispatch, run, or record its own work. Show stale results and report the scheduling or storage problem wherever reporting remains available. Break the streak when the gap is known, and leave an open incident open. |
+| Evaluation error or cancellation | An unusable or cancelled observation breaks the streak and preserves the open incident. |
+| Scheduler failure | Dispatch, execution or persistence failures without observations leave health and incident state unchanged. |
 
-A pass resets a failure streak and a failure resets a recovery streak. Pausing, a known monitoring gap, and changes to check expectations break consecutive evidence. Changing expectations supersedes an open incident and restarts evaluation under the new version. A recovered incident records observed behavior under the same rules. The cause of recovery remains a separate question.
+A pass resets a failure streak and a failure resets a recovery streak. Pausing and resuming reset streaks and increment the monitor revision, but leave existing incidents open. Changing the monitored URL, method or expectations atomically supersedes an open incident through a SQLite trigger and restarts evaluation under the new configuration. Supersession records a closure time with no recovery check. Renaming alone has no lifecycle effect. Deleting an endpoint preserves its episode and linked history, including an open incident that can no longer recover automatically. Recovery records observed behavior; its cause remains a separate question.
+
+The local HTTP API exposes incident summaries at `GET /api/incidents` and `GET /api/incidents/:id`, and chronological linked observations at `GET /api/incidents/:id/history`. Reads use the existing HTTP database gate and Host protection. List filters are status and endpoint ID, and list/history use bounded offset pagination (25 default, 100 maximum). Responses contain sanitized check metadata and bounded diagnostics. No incident mutation routes or provider calls are introduced.
 
 ## AI investigation
 

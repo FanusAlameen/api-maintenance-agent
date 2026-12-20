@@ -63,7 +63,7 @@ test('startup migrates before scheduler construction and serves ready HTTP with 
   const first = Promise.withResolvers();
   const f = fixture(t, {
     makeScheduler(db, options) {
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
       const run = createMonitoringRunner(db);
       return createMonitoringScheduler(db, { ...options, runner: async (...args) => {
         const result = await run(...args);

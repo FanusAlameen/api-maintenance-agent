@@ -1,5 +1,13 @@
 # Development log
 
+## December 20, 2026
+
+- Implemented migration 004 and incident lifecycle processing inside atomic monitoring completion. Confirmed failures open an episode, confirmed recovery resolves it, contract edits supersede it and pause or deletion preserves it. Incident-linked check history is protected from routine pruning.
+- Addressed the independent incident evidence ownership review by verifying the persisted check identity, outcome, applied state and existing association before incident mutation. All 13 focused incident tests and all 177 backend tests passed, including cross-endpoint rejection, reassignment protection, active-reservation contract edits and fenced incident reads.
+- Addressed the second independent review by giving incident observation processing its own savepoint inside the caller's transaction. Injected association failure rolled back incident creation and links even when the caller caught the error and committed unrelated work. Cleanup failure tests preserved the original error. All 15 focused incident tests and all 179 backend tests passed.
+- Added read-only, bounded incident list, detail and history routes using the existing local HTTP and database admission boundaries. Demo observations remain independent of registered endpoint incidents.
+- Added nine incident tests. The first full run passed 171 of 172 tests and exposed an earlier draft-version compatibility fixture that assumed version 3 was current. Updated the fixture to construct version 3 explicitly and preserved its refusal assertion. The final focused migration, reservation and incident run passed all 27 tests, and the full backend suite passed all 173 tests. Tests used disposable databases and controlled inputs.
+
 ## December 19, 2026
 
 - Integrated external HTTPS monitoring with the existing runner, scheduler and lifecycle. The transport checks every DNS candidate against the public-address policy, connects to a validated IP while verifying the original TLS hostname, refuses redirects, and bounds deadlines and response size.

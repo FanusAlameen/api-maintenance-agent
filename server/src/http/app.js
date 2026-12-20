@@ -1,6 +1,7 @@
 import express from 'express';
 import { checkDatabase } from '../db/database.js';
 import { createEndpointsRouter } from './endpoints.js';
+import { createIncidentsRouter } from './incidents.js';
 
 function requireLocalHost(request, response, next) {
   const { localAddress, localPort } = request.socket;
@@ -58,5 +59,6 @@ export function createApp(db, allowedHosts = new Set(), { databaseGate, isAccept
   });
 
   app.use('/api/endpoints', createEndpointsRouter(db, allowedHosts, databaseGate));
+  app.use('/api/incidents', createIncidentsRouter(db, databaseGate));
   return app;
 }

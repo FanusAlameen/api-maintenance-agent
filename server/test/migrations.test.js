@@ -40,7 +40,7 @@ test('migration preserves existing data and is idempotent across reopening the f
   db.close();
   db = openDatabase(path);
   migrateDatabase(db);
-  assert.equal(schemaVersion(db), 3);
+  assert.equal(schemaVersion(db), 4);
   assert.equal(db.prepare('SELECT value FROM sentinel').get().value, 'preserved');
   assert.deepEqual(new Map(listEndpoints(db).map((row) => [row.id, row])),
     new Map([[endpoint.id, endpoint], [disabled.id, disabled]]));
@@ -61,7 +61,7 @@ test('migration preserves existing data and is idempotent across reopening the f
   db.close();
   db = openDatabase(path);
   migrateDatabase(db);
-  assert.equal(schemaVersion(db), 3);
+  assert.equal(schemaVersion(db), 4);
   assert.equal(listEndpoints(db).length, 2);
   assert.deepEqual(listEndpointCheckRuns(db, endpoint.id), [run]);
   assert.equal(db.prepare('SELECT last_applied_check_sequence FROM endpoints WHERE id = ?')
@@ -78,7 +78,7 @@ test('migration rolls back both the new table and version on a failure before co
     get isTransaction() { return db.isTransaction; },
     exec(sql) {
       if (sql === 'COMMIT') {
-        assert.equal(schemaVersion(db), 3);
+        assert.equal(schemaVersion(db), 4);
         assert.ok(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'endpoints'").get());
         throw new Error('Simulated failure before commit');
       }
@@ -91,7 +91,7 @@ test('migration rolls back both the new table and version on a failure before co
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'endpoints'").get(), undefined);
   assert.equal(db.prepare('SELECT value FROM sentinel').get().value, 'preserved');
   migrateDatabase(db);
-  assert.equal(schemaVersion(db), 3);
+  assert.equal(schemaVersion(db), 4);
 });
 
 test('migration 002 rolls back altered columns, check history and version from an existing version 1', (t) => {
@@ -124,7 +124,7 @@ test('migration 002 rolls back altered columns, check history and version from a
     .some(({ name }) => name === 'monitor_revision'), false);
   assert.deepEqual(listEndpoints(db), [endpoint]);
   migrateDatabase(db);
-  assert.equal(schemaVersion(db), 3);
+  assert.equal(schemaVersion(db), 4);
   assert.deepEqual(listEndpoints(db), [endpoint]);
 });
 

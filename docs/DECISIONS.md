@@ -1,6 +1,6 @@
 # Decision record
 
-These are approved design decisions. The backend foundation, endpoint registry and monitoring are implemented. Investigation and incident decisions describe planned work.
+These are approved design decisions. The backend foundation, endpoint registry, monitoring and incident lifecycle are implemented. Investigation decisions describe planned work.
 
 | Decision | Reason and trade-off |
 |---|---|
@@ -24,6 +24,8 @@ These are approved design decisions. The backend foundation, endpoint registry a
 | Start with explicit check rules and bounded JSON field expectations | Rules are easy to explain and test. Rich schema validation and adaptive baselines can wait. |
 | Use two consecutive failures to open and two consecutive passes to recover | Reduces reactions to isolated failures. Confirmation takes more than one observation. |
 | Version check expectations and update check and incident state together | Keeps policy changes from appearing as recovery and prevents a recorded check from disagreeing with incident state after a partial write. |
+| Supersede an incident on contract changes and retain it on pause or deletion | An edited contract changes what counts as success. Supersession records closure without recovery. Pausing resets evidence streaks; deleting preserves the episode for investigation. |
+| Retain incident-linked monitoring history and bound API pages | Preserves the opening, recovery and intermediate observations despite routine history pruning. Incident-linked storage grows with the number and duration of episodes. |
 | Keep AI optional, advisory, and incident-scoped | Real monitoring remains available with no key. Limited evidence and human review keep the AI's conclusions and authority clear. |
 | Label simulated AI and separate findings into four sections | The operator can identify how an investigation was produced and distinguish verified observations from hypotheses, advice, and uncertainty. |
 

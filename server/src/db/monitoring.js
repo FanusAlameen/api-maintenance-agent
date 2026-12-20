@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { endpointId } from '../endpoints/validation.js';
+import { applyIncidentObservation } from './incidents.js';
 
 const timestamp = z.iso.datetime({ precision: 3 });
 const sourceSchema = z.enum(['external', 'demo']);
@@ -148,6 +149,9 @@ function insertCheckRunInTransaction(db, input) {
     ).run(run.id, run.endpointId, run.source, run.monitorRevision, run.checkSequence, run.endpointName, run.startedAt,
       run.completedAt, run.elapsedMs, run.httpStatus, run.outcome, JSON.stringify(run.diagnostics),
       Number(stateApplied));
+    if (stateApplied && db.prepare('PRAGMA user_version').get().user_version >= 4) {
+      applyIncidentObservation(db, run);
+    }
     db.exec('RELEASE SAVEPOINT monitoring_check_write');
     return { ...run, stateApplied };
   } catch (error) {
@@ -282,8 +286,9 @@ export function listRecentCheckRuns(db, options = {}) {
 }
 
 export function pruneCheckRuns(db, cutoff, batchSize = 100) {
+  const unlinked = db.prepare('PRAGMA user_version').get().user_version >= 4 ? ' AND incident_id IS NULL' : '';
   return db.prepare(
     'DELETE FROM check_runs WHERE id IN (SELECT id FROM check_runs WHERE completed_at < ? '
-    + 'ORDER BY completed_at, id LIMIT ?)',
+    + unlinked + ' ORDER BY completed_at, id LIMIT ?)',
   ).run(timestamp.parse(cutoff), batchSizeSchema.parse(batchSize)).changes;
 }

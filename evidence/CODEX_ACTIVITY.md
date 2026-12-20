@@ -2,6 +2,15 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 20, 2026 · Incident lifecycle and API
+
+- **Request** — Convert confirmed endpoint failures into durable incidents and expose bounded incident summaries and history through the local API.
+- **Outcome** — Applied incident transitions atomically with monitoring history and health, preserved linked evidence across deletion and pruning, and added validated list, detail and history routes. No AI calls or external network dependency were introduced.
+- **Artifacts** — [Migration 004](../server/src/db/migrations/004_create_incidents.sql), [incident persistence](../server/src/db/incidents.js), [incident routes](../server/src/http/incidents.js) and [incidents tests](../server/test/incidents.test.js).
+- **Verification** — The first full-suite run passed 171 of 172 tests. Corrected the draft-version fixture to use the actual earlier migration version. After adding resolution rollback coverage, all 27 focused incident, reservation and migration tests and all 173 backend tests passed.
+- **Review follow-up** — Fixed the exported incident evidence association boundary to validate persisted identity, outcome, eligibility and ownership. Passed all 13 incident tests and all 177 backend tests; rejected associations left the database unchanged even when the caller caught the error and committed. Active-reservation revision changes and post-fence incident reads were also verified.
+- **Second review follow-up** — Added a dedicated incident savepoint. The caught-error-and-commit regression verified rollback of partial incident writes and preservation of unrelated caller work. Cleanup failures preserve the original error and leave outer transaction control to the caller. All 15 focused incident tests and all 179 backend tests passed.
+
 ## December 19, 2026 · Secure external HTTPS monitoring
 
 - **Request** — Implement allowlisted external HTTPS probes, DNS pinning, bounded transport evidence and integration with the established monitoring lifecycle.
