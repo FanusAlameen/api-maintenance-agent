@@ -2,6 +2,13 @@
 
 Record significant prompts and outcomes. Use a sanitized excerpt or a brief summary. Link to repository changes and verification evidence when available.
 
+## December 19, 2026 · Secure external HTTPS monitoring
+
+- **Request** — Implement allowlisted external HTTPS probes, DNS pinning, bounded transport evidence and integration with the established monitoring lifecycle.
+- **Outcome** — Added the secure transport and reused existing evaluation, durable completion, execution ownership and shutdown boundaries. Demo monitoring remains network-independent.
+- **Artifacts** — [Transport](../server/src/monitoring/external.js), [runner](../server/src/monitoring/runner.js), [tests](../server/test/external-monitoring.test.js), and [security decisions](../docs/DECISIONS.md).
+- **Verification** — All 20 focused tests and all 164 backend tests passed. Controlled DNS and loopback TLS fixtures exercised the security and lifecycle boundaries. Live external connectivity remains unverified.
+
 ## December 19, 2026 · Application lifecycle integration
 
 - **Outcome** — Connected SQLite, Express and the offline scheduler through one startup and shutdown coordinator. HTTP and monitoring can drain independently before SQLite closes.

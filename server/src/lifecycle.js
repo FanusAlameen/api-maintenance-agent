@@ -217,7 +217,10 @@ export async function startApplication({
     db = open(config.databasePath);
     check(db);
     migrate(db);
-    scheduler = makeScheduler(db, { databaseGate: schedulerGate, onDiagnostic: ({ code }) => diagnostic(code) });
+    scheduler = makeScheduler(db, {
+      databaseGate: schedulerGate, includeExternal: true, allowedHosts: config.endpointAllowedHosts,
+      onDiagnostic: ({ code }) => diagnostic(code),
+    });
     const app = makeApp(db, config.endpointAllowedHosts, { databaseGate: httpGate, isAccepting: () => accepting });
     server = makeServer(app);
     server.on('error', onServerError);

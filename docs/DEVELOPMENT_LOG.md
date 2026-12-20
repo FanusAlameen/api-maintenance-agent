@@ -2,6 +2,9 @@
 
 ## December 19, 2026
 
+- Integrated external HTTPS monitoring with the existing runner, scheduler and lifecycle. The transport checks every DNS candidate against the public-address policy, connects to a validated IP while verifying the original TLS hostname, refuses redirects, and bounds deadlines and response size.
+- Passed all 20 focused external monitoring tests and all 164 backend tests. Tests used controlled DNS and local TLS fixtures with an injected socket destination; public API connectivity was not exercised. No dependencies or schema changes were needed.
+
 - Integrated the offline scheduler into the backend lifecycle. Startup migrates SQLite before admitting HTTP requests. Graceful stopping drains HTTP and monitoring under one five-second deadline, and forced stopping fences both database gates before cancellation.
 - All 13 lifecycle tests and all 141 backend tests passed. A disposable child-process CLI smoke test returned HTTP 200 from readiness, handled an injected SIGTERM process event and exited with code 0.
 - Guarded shutdown deadline creation, cancellation and listener removal after independent review. All 16 lifecycle tests and all 144 backend tests passed.

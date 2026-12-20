@@ -18,6 +18,11 @@ export function availableExecutionSlots(databaseIdentity) {
   return 3 - (activeByDatabase.get(databaseIdentity)?.size ?? 0);
 }
 
+export function occupiedMonitors(databaseIdentity) {
+  return [...(activeByDatabase.get(databaseIdentity)?.values() ?? [])]
+    .map(({ source, monitorId }) => ({ source, monitorId }));
+}
+
 export function invocationExecutionId(invocation, databaseIdentity, claim) {
   const identity = acquiredInvocations.get(invocation);
   if (identity && identity.databaseIdentity === databaseIdentity

@@ -4,6 +4,8 @@ import { getDatabaseIdentity } from '../db/database.js';
 import { completeReservation, inspectReservation } from '../db/monitoring.js';
 import { evaluateDemoObservation, getDemoObservation } from './demo.js';
 import { acquireExecution } from './ownership.js';
+import { evaluateResponse } from './evaluate.js';
+import { createExternalTransport } from './external.js';
 
 const scenarios = ['healthy', 'http-500', 'slow', 'contract-drift'];
 const runnerPolicy = z.strictObject({
@@ -19,7 +21,7 @@ function isRetryable(error) {
     && [5, 6, 10].includes(error.errcode & 255); // BUSY, LOCKED, IOERR
 }
 
-async function executeDemo(adapter, scenario, signal, deadlineMs, monotonicNow, onTask) {
+async function executeAdapter(adapter, scenario, signal, deadlineMs, monotonicNow, onTask) {
   if (signal?.aborted) return { kind: 'cancelled', elapsedMs: null };
   const controller = new AbortController();
   let timer;
@@ -41,7 +43,8 @@ async function executeDemo(adapter, scenario, signal, deadlineMs, monotonicNow, 
     }).catch(
       () => ({ kind: 'adapter_error' }),
     );
-    onTask(task);
+    // Ownership only needs settlement, so the retained task does not retain the response payload.
+    onTask(task.then(() => undefined));
     const result = await Promise.race([stopped, task]);
     const elapsed = monotonicNow() - start;
     const elapsedMs = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null;
@@ -57,23 +60,30 @@ async function executeDemo(adapter, scenario, signal, deadlineMs, monotonicNow, 
   }
 }
 
-function evaluateExecution({ kind, observation, elapsedMs }) {
+function evaluateExecution({ kind, observation, elapsedMs }, external, endpoint) {
   if (kind === 'timeout') {
     return { elapsedMs, httpStatus: null, outcome: 'fail', diagnostics: [{ code: 'TIMEOUT' }] };
   }
   if (kind === 'cancelled') {
     return { elapsedMs, httpStatus: null, outcome: 'cancelled', diagnostics: [] };
   }
+  if (external && observation?.kind === 'failure') {
+    return { elapsedMs, httpStatus: null, outcome: observation.outcome, diagnostics: observation.diagnostics };
+  }
   const status = observation?.status;
   const httpStatus = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
   const evaluation = elapsedMs === null
     ? { outcome: 'evaluation_error', diagnostics: [{ code: 'INVALID_ELAPSED_TIME' }] }
-    : evaluateDemoObservation(observation ?? undefined);
+    : external
+      ? evaluateResponse(endpoint, { ...observation, elapsedMs })
+      : evaluateDemoObservation(observation ?? undefined);
   return { elapsedMs, httpStatus, ...evaluation };
 }
 
 export function createMonitoringRunner(db, {
   adapter = getDemoObservation,
+  allowedHosts,
+  externalAdapter = allowedHosts === undefined ? undefined : createExternalTransport({ allowedHosts }),
   monotonicNow = () => performance.now(),
   wallNow = Date.now,
   persist = completeReservation,
@@ -93,13 +103,14 @@ export function createMonitoringRunner(db, {
       const { runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken } = reservation ?? {};
       inspected = access(() => inspectReservation(db, {
         runId, source, monitorId, monitorRevision, checkSequence, ownerToken, processToken,
-      }));
+      }, { includeEndpoint: Boolean(externalAdapter) }));
     } catch (error) {
       return { status: error instanceof z.ZodError ? 'invalid_claim' : 'persistence_failure' };
     }
     if (inspected.status !== 'active') return inspected;
     const { claim } = inspected;
-    if (claim.source !== 'demo') return { status: 'unsupported_source' };
+    const external = claim.source === 'external';
+    if (external && !externalAdapter) return { status: 'unsupported_source' };
 
     const release = acquireExecution(databaseIdentity, claim, onAcquired, invocation);
     if (!release) return { status: 'in_flight' };
@@ -110,8 +121,10 @@ export function createMonitoringRunner(db, {
       try {
         const started = wallNow();
         const scenario = scenarios[(claim.checkSequence - 1) % scenarios.length];
-        const execution = await executeDemo(adapter, scenario, signal, deadlineMs, monotonicNow,
-          (task) => { adapterTask = task; });
+        const execution = external && !inspected.endpoint
+          ? { kind: 'observation', observation: { kind: 'failure', outcome: 'superseded', diagnostics: [] }, elapsedMs: null }
+          : await executeAdapter(external ? externalAdapter : adapter, external ? inspected.endpoint : scenario,
+            signal, deadlineMs, monotonicNow, (task) => { adapterTask = task; });
         if (execution.kind === 'adapter_error') return { status: 'adapter_error' };
 
         // Clamp wall-clock rollback independently of the monotonic elapsed measurement.
@@ -119,7 +132,7 @@ export function createMonitoringRunner(db, {
         const evidence = {
           startedAt: new Date(started).toISOString(),
           completedAt: new Date(completed).toISOString(),
-          ...evaluateExecution(execution),
+          ...evaluateExecution(execution, external, inspected.endpoint),
         };
         request = { claim, evidence, finalizedAt: evidence.completedAt, intervalMs };
       } catch {

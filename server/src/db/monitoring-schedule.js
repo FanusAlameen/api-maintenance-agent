@@ -15,6 +15,7 @@ const dueOptions = z.strictObject({
   now: timestamp,
   limit: z.number().int().min(1).max(concurrencyCap).default(concurrencyCap),
   includeExternal: z.boolean().default(false),
+  exclude: z.array(z.strictObject({ source: z.enum(['demo', 'external']), monitorId: endpointId })).max(3).default([]),
 });
 const claimOptions = dueOptions.extend({ processToken: endpointId });
 const recoveryOptions = z.strictObject({
@@ -45,7 +46,7 @@ function futureTime(now, delayMs) {
   return timestamp.parse(new Date(Date.parse(now) + delayMs).toISOString());
 }
 
-function selectDue(db, { now, includeExternal, limit }) {
+function selectDue(db, { now, includeExternal, limit, exclude }) {
   return db.prepare(`
     WITH candidates AS (
       SELECT 'demo' AS source, monitor_id, monitor_revision, next_check_at, 'Offline demo' AS endpoint_name,
@@ -62,9 +63,14 @@ function selectDue(db, { now, includeExternal, limit }) {
       SELECT 1 FROM monitoring_reservations AS active
       WHERE active.source = candidates.source AND active.monitor_id = candidates.monitor_id
     )
+    AND NOT EXISTS (
+      SELECT 1 FROM json_each(?) AS excluded
+      WHERE json_extract(excluded.value, '$.source') = candidates.source
+        AND json_extract(excluded.value, '$.monitorId') = candidates.monitor_id
+    )
     ORDER BY next_check_at, source, monitor_id
     LIMIT ?
-  `).all(now, Number(includeExternal), now, limit);
+  `).all(now, Number(includeExternal), now, JSON.stringify(exclude), limit);
 }
 
 function snapshot(row) {

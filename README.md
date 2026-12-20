@@ -2,7 +2,7 @@
 
 API Maintenance Agent is a solo project for the GeeksforGeeks × OpenAI Build with Codex hackathon. It is designed to monitor approved APIs, show evidence of failures, suggest diagnostic steps, and verify recovery through repeat checks.
 
-**Current status.** The local backend serves liveness and readiness checks, stores endpoint configurations in SQLite, and automatically schedules the offline demo. The interactive demo workflow is planned.
+**Current status.** The local backend serves liveness and readiness checks, stores endpoint configurations in SQLite, and automatically schedules the offline demo and enabled external endpoints. The interactive demo workflow is planned.
 
 ## Run the backend on Windows
 
@@ -50,7 +50,7 @@ $env:DATABASE_PATH = ':memory:'
 npm.cmd --prefix server start
 ```
 
-In a second terminal, try all five routes. The example hostname does not need to exist because the registry only stores configuration. Remove the in-memory database override from the startup session to persist records on disk.
+In a second terminal, try all five routes. Registration works with the example hostname even though it does not resolve. Enabled records are subsequently scheduled for monitoring. Remove the in-memory database override from the startup session to persist records on disk.
 
 ```powershell
 $registry = 'http://127.0.0.1:3000/api/endpoints'
@@ -80,7 +80,15 @@ The server assigns a UUID and UTC timestamps. The method defaults to `GET`, and 
 
 Errors return an `error` object with `code` and `message`, plus `fields` where helpful. Common responses are `400` for invalid input or a denied destination, `404` for a missing record, `409` when the registry is full, `413` for a body over 32 KiB, and `415` for unsupported media or encoding.
 
-The URL policy requires HTTPS on port 443 and an exact normalized hostname. It rejects localhost names, IP literals, embedded credentials, query strings, and fragments. Changing a URL or enabling a record rechecks the allowlist. Records whose host is removed remain readable, disableable, and deletable. Registration performs no DNS lookups or outbound requests. Future monitoring requires connection-time destination enforcement and disabled redirects.
+The URL policy requires HTTPS on port 443 and an exact normalized hostname. It rejects localhost names, IP literals, embedded credentials, query strings, and fragments. Changing a URL or enabling a record rechecks the allowlist. Records whose host is removed remain readable, disableable, and deletable. Registration performs no DNS lookups or outbound requests.
+
+### External monitoring
+
+Set `ENDPOINT_ALLOWED_HOSTS` to the comma-separated hostnames you operate or are authorized to monitor, then restart the backend and register an enabled endpoint on one of those hosts. The example `api.example.test` remains a registration fixture and will produce a DNS failure if left enabled.
+
+Checks repeat at 60-second intervals and share three active execution slots with the offline demo. Each probe validates DNS answers, connects to one validated public address using HTTPS, and verifies the registered hostname. Redirects are evaluated as responses without following their Location. Connection establishment has a five-second deadline and the total probe has a ten-second deadline. Streaming responses are capped at 1 MiB. No response bodies, headers or resolved addresses are stored.
+
+The transport rejects special-purpose IP ranges and unallocated IPv6 prefixes conservatively. Local DNS configuration, network routing and trust-store management remain operator responsibilities. The backend uses the system resolver and configured trusted certificate authorities. The local TLS tests use an intentionally public, test-only certificate and key with an injected loopback connection.
 
 ## Planned demonstration
 

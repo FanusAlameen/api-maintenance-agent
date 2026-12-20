@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createDatabaseAccessGate } from '../db/access-gate.js';
 import { getDatabaseIdentity } from '../db/database.js';
 import { claimDueMonitors, listDueMonitors, recoverExpiredReservations, recoverFailedReservation } from '../db/monitoring-schedule.js';
-import { invocationExecutionId, availableExecutionSlots, isMonitorInFlight, matchesSettlement, canRecoverExecution } from './ownership.js';
+import { invocationExecutionId, availableExecutionSlots, isMonitorInFlight, matchesSettlement, canRecoverExecution, occupiedMonitors } from './ownership.js';
 import { createMonitoringRunner } from './runner.js';
 
 const sharedProcessToken = randomUUID();
@@ -16,7 +16,9 @@ export function createMonitoringScheduler(db, {
   clearTimer = clearTimeout,
   databaseGate = createDatabaseAccessGate(),
   processToken = sharedProcessToken,
-  runner = createMonitoringRunner(db, { wallNow }),
+  includeExternal = false,
+  allowedHosts = includeExternal ? new Set() : undefined,
+  runner = createMonitoringRunner(db, { wallNow, allowedHosts }),
   listDue = listDueMonitors,
   claimDue = claimDueMonitors,
   recoverExpired = recoverExpiredReservations,
@@ -200,10 +202,13 @@ export function createMonitoringScheduler(db, {
       }
       const limit = capacity();
       if (running() && limit > 0) {
-        const due = databaseGate.run(() => listDue(db, { now, limit, includeExternal: false }));
-        // The offline schedule has one monitor. Avoid consuming a sequence while its adapter still runs.
-        if (running() && due.length && !due.some((claim) => isMonitorInFlight(databaseIdentity, claim))) {
-          const claims = databaseGate.run(() => claimDue(db, { now, limit, includeExternal: false, processToken }));
+        const exclude = occupiedMonitors(databaseIdentity);
+        const options = { now, limit, includeExternal, exclude };
+        const due = databaseGate.run(() => listDue(db, options));
+        // Recheck ownership before allocating sequences. The claim transaction excludes live adapters.
+        if (running() && due.length) {
+          const claims = databaseGate.run(() => claimDue(db, { ...options,
+            exclude: occupiedMonitors(databaseIdentity), processToken }));
           for (const claim of claims) {
             if (!running()) break;
             if (capacity() > 0) dispatch(claim);

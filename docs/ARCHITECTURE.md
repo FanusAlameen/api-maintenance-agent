@@ -22,7 +22,7 @@ The response evaluator compares a completed response with validated endpoint exp
 
 Elapsed time must be a finite, nonnegative number. With JSON rules configured, the adapter must supply body text as a string and represent an empty body with an empty string. Invalid adapter input produces `evaluation_error`. Future monitoring state handling must treat it as a gap in evidence, break any consecutive streak, and leave the last established endpoint health state in place.
 
-The offline demo adapter supplies four fixed responses to the same evaluator and labels the result `source: demo`. The slow scenario supplies a simulated elapsed time. The adapter has no HTTP routes, network access, or model invocation. The future transport must enforce the approved 1 MiB cap before supplying body text to the evaluator.
+The offline demo adapter supplies four fixed responses to the same evaluator and labels the result `source: demo`. The slow scenario supplies a simulated elapsed time. The adapter has no HTTP routes, network access, or model invocation. The external transport enforces the approved 1 MiB streaming cap before supplying body text to the evaluator.
 
 ## Monitoring persistence
 
@@ -54,15 +54,15 @@ Once the original claim is gone, an exact matching history identity can acknowle
 
 The lease is 30 seconds and assumes one scheduler process per database.
 
-## Offline monitoring runner
+## Monitoring runner
 
-`createMonitoringRunner(db, options)` returns a function that accepts a reserved claim and an optional abort signal. It checks the stored ownership before executing and uses `completeReservation()` to verify it again when writing. Only the server-owned demo can execute. The stored dispatch sequence rotates through healthy, HTTP 500, slow, and contract drift. The evaluator uses the fixture's simulated response latency. History records the runner's measured monotonic duration and UTC observation timestamps.
+`createMonitoringRunner(db, options)` returns a function that accepts a reserved claim and an optional abort signal. It checks the stored ownership before executing and uses `completeReservation()` to verify it again when writing. External execution loads the matching enabled registry revision from SQLite. Caller-supplied endpoint snapshots cannot choose the destination. A superseded claim records historical evidence without probing. The stored demo dispatch sequence rotates through healthy, HTTP 500, slow, and contract drift. History records measured monotonic duration and UTC timestamps. The demo evaluator uses simulated latency and the external evaluator uses measured latency.
 
 The adapter deadline defaults to 10 seconds. A timeout requests abort and records bounded `TIMEOUT` evidence. An abort records cancellation. A rejected adapter yields a sanitized internal failure and leaves the reservation for recovery. An adapter that ignores cancellation retains its local slot until it settles, and any late result is discarded. JavaScript timers cannot interrupt synchronous work.
 
 The local ownership registry uses the database file's device and file ID plus the monitor source and ID. Connections opened through `openDatabase()` share the registry across aliases to the same file. Each private `:memory:` database has its own identity. The runner supports ordinary database paths with a stable file ID and private in-memory databases. Keep the database file in place while its connections are open. The registry removes a database's entry when its last adapter and persistence operation settle.
 
-The runner retries transient SQLite busy, locked, and I/O failures using the same completed observation and claim. It defaults to three attempts with 50 ms and 100 ms delays. A lost acknowledgement can resolve against retained history. Exhaustion leaves an uncommitted claim available for recovery. The runtime scheduler and external transport are separate work.
+The runner retries transient SQLite busy, locked, and I/O failures using the same completed observation and claim. It defaults to three attempts with 50 ms and 100 ms delays. A lost acknowledgement can resolve against retained history. Exhaustion leaves an uncommitted claim available for recovery.
 
 The runner result reports the observation outcome. The optional internal settlement callback fires once after database work finishes and the adapter settles. The runner releases the exact execution before notifying, and supplies an opaque receipt bound to the verified database, reservation and execution. A timeout can persist while the adapter still owns its execution slot.
 
@@ -72,7 +72,7 @@ Gated runs invoke the synchronous completion transaction directly within admissi
 
 ### Scheduler engine
 
-`createMonitoringScheduler(db, options)` runs the offline schedule independently of server startup. It polls immediately, uses one recursive timer with a one-second normal delay and bounded five-second error backoff, and claims only demo work. Missed intervals coalesce into one overdue check. Scheduler instances share a process token by default, and the ownership registry enforces three active executions per database across connections and scheduler instances.
+`createMonitoringScheduler(db, options)` runs independently of server startup. Standalone schedulers default to demo-only operation. The application lifecycle enables external claims with its configured allowlist. It polls immediately, uses one recursive timer with a one-second normal delay and bounded five-second error backoff. Missed intervals coalesce into one overdue check. Scheduler instances share a process token by default, and the ownership registry enforces three active executions per database across connections and scheduler instances. The claim query excludes active local monitor identities so an unsettled adapter cannot consume another sequence or block unrelated due monitors.
 
 The engine joins the runner result with the exact acquisition and verified settlement receipt. Timeout and cancellation keep the execution slot until the adapter and database work finish. Current-process failure recovery waits for a matching eligible receipt and expired lease. A preflight failure without acquisition can retry the original reservation on a later poll.
 
@@ -100,10 +100,18 @@ flowchart LR
 
 ## Probe sources and checks
 
-- **External.** Registration stores an external configuration without making DNS or HTTP requests. Require HTTPS on port 443 and an exact normalized hostname from the operator allowlist. Reject localhost names, IP literals, embedded credentials, query strings, and fragments. Future probes must disable redirects and deny private, loopback, link-local, and other non-public IPv4 and IPv6 destinations at the actual connection boundary. A separate DNS precheck is insufficient because the address can change before connection. Use Native Fetch only with a verified transport or egress control that preserves this policy. Keep external probing disabled until that boundary is verified.
-- **Demo.** The integrated engine will default to offline demo mode and seed a server-owned fixture ID with no URL. The fixture generates status, timing, and body inputs in-process for fixed healthy, HTTP error, slow, and invalid-contract scenarios. It performs no network requests. Demo controls select predefined scenarios only. External registration and edit inputs cannot select fixture mode. Real HTTP transport tests belong to a later stage.
+- **External.** Registration stores configuration offline. At execution, HTTPS GET on port 443 requires the same exact normalized hostname allowlist and safe URL parser. All returned IPv4 and IPv6 addresses are validated. A denied answer rejects the entire lookup. The HTTPS client connects to a selected validated IP literal with a dedicated direct agent, preserving the original hostname for SNI, certificate verification and the HTTP Host header. The request does not follow redirects.
+- **Demo.** The server-owned fixture has no URL. Its fixed healthy, HTTP error, slow, and invalid-contract scenarios run in-process without network requests. External registration and edit inputs cannot select fixture mode.
 - **Evaluation.** Bound duration, response size, concurrency, and manual reruns. Evaluate expected HTTP status and latency. For configured JSON rules, parse a bounded response and require each field path to exist and match its type. Use property segments for nested object fields. Supported types are string, number, boolean, object, array, and null. Optionally compare exact scalar values without coercion, including false, zero, and null. Record precise failure categories without storing raw bodies.
 - **Scheduling.** Allow one in-flight run per monitor. Resume from persisted schedules after restarting and skip missed intervals. Keep health and last check time visible so the operator can identify stale observations.
+
+### External transport boundaries
+
+The IP policy excludes special-purpose IPv4 and IPv6 ranges and accepts currently allocated IPv6 global unicast prefixes. The conservative lists follow the [IPv4 special-purpose registry](https://www.iana.org/assignments/iana-ipv4-special-registry), [IPv6 special-purpose registry](https://www.iana.org/assignments/iana-ipv6-special-registry) and [IPv6 allocation registry](https://www.iana.org/assignments/ipv6-unicast-address-assignments). Address classification cannot establish how every operator network routes public ranges.
+
+Connection establishment, including TLS, has a five-second deadline. The total deadline is ten seconds, including DNS and response streaming. The transport requests identity encoding and rejects unexpected encodings and invalid UTF-8 when JSON is required. It counts streamed bytes, caps them at 1 MiB and retains bounded body text only for JSON checks. Requests have no shared connection pool, and cancellation destroys the active request and its dedicated agent. The system DNS resolver may finish after cancellation, but its late result cannot create a socket.
+
+HTTP status, latency and JSON use the deterministic evaluator. Connection, DNS, TLS and timeout failures describe observed reachability failures. Policy denial, oversized or unusable responses are evidence gaps and preserve established health. Unexpected internal execution failures leave the reservation for recovery. No response body, raw exception, header or resolved IP is persisted. Local HTTPS integration tests inject a loopback connection after asserting the selected public IP and TLS hostname; they do not grant the production transport a local-network exception.
 
 ## Storage and incident lifecycle
 

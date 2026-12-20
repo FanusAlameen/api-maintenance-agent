@@ -1,6 +1,6 @@
 # Decision record
 
-These are approved design decisions. The backend foundation and Endpoint Registry are implemented. Monitoring and investigation decisions describe planned work.
+These are approved design decisions. The backend foundation, endpoint registry and monitoring are implemented. Investigation and incident decisions describe planned work.
 
 | Decision | Reason and trade-off |
 |---|---|
@@ -10,7 +10,7 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 | Use Node.js 24.15 or later in the 24.x line and built-in `node:sqlite` | Windows setup needs no separate SQLite driver. The release-candidate API may change, and synchronous queries should stay short so Express can continue handling requests. |
 | Separate process liveness from database readiness | A running HTTP process can respond while its database is unavailable. Independent routes make that distinction visible. |
 | Use strict external host allowlisting and a separate in-process fixture | Limits outbound destinations and makes failure and recovery repeatable offline. Separate transport tests must cover real HTTP behavior. |
-| Configure exact external hostnames through `ENDPOINT_ALLOWED_HOSTS` | The operator manages the allowlist outside CRUD payloads. Registration can validate configuration offline. Connection-time destination safety remains a requirement for probes. |
+| Configure exact external hostnames through `ENDPOINT_ALLOWED_HOSTS` | The operator manages the allowlist outside CRUD payloads. Registration validates configuration offline, and the transport checks the allowlist again before connecting. |
 | Check incoming HTTP Host against the local listener | Restricts browser access through names that could resolve to loopback. The check uses the actual port so custom local ports work. |
 | Store at most ten endpoint records and allow hard deletion in the registry milestone | A conditional insert applies the cap atomically. Hard deletion is simple while no checks or incidents reference an endpoint. |
 | Version additive SQLite migrations with `PRAGMA user_version` | A transaction keeps schema changes and the version in sync and preserves existing data on failure. |
@@ -20,7 +20,7 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 | Complete a claimed observation in one SQLite transaction | History, eligible state, the next due time, and claim release commit together. An exact history match can acknowledge a retry after the original reservation is gone. |
 | Retry the completed observation without rerunning the adapter | Reusing the original evidence and run ID keeps retries from creating a second observation. A timed-out adapter retains its local slot until it settles. |
 | Share three execution slots per database across scheduler instances | A timeout can release a durable reservation while its adapter still runs. A shared ownership limit counts actual executions until settlement. |
-| Prefer Native Fetch subject to destination enforcement | Keeps dependencies small. A verified connection boundary takes priority over client choice. |
+| Use Node HTTPS with a pinned IP literal and original TLS hostname | The socket uses the selected validated address without a second DNS lookup. A direct dedicated agent avoids connection reuse and proxy settings. Native Fetch is unnecessary for this implementation. |
 | Start with explicit check rules and bounded JSON field expectations | Rules are easy to explain and test. Rich schema validation and adaptive baselines can wait. |
 | Use two consecutive failures to open and two consecutive passes to recover | Reduces reactions to isolated failures. Confirmation takes more than one observation. |
 | Version check expectations and update check and incident state together | Keeps policy changes from appearing as recovery and prevents a recorded check from disagreeing with incident state after a partial write. |
@@ -29,7 +29,6 @@ These are approved design decisions. The backend foundation and Endpoint Registr
 
 ## Details to confirm before implementation or release
 
-- Connection-time transport enforcement on the selected Node setup.
-- Final probe and retention limits. Planning defaults are a 60-second interval, a 5-second timeout, and 30 days of routine check history.
+- Routine history retention policy. The implemented defaults are a 60-second interval, a ten-second total probe deadline, a five-second connection deadline and a 1 MiB response limit.
 - Gemini model selection, free-tier availability, and data handling before sending real incident metadata.
 - Official lifecycle stage names and evidence instructions from the organiser.

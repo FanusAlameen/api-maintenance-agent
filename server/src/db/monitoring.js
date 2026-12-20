@@ -3,8 +3,10 @@ import { endpointId } from '../endpoints/validation.js';
 
 const timestamp = z.iso.datetime({ precision: 3 });
 const sourceSchema = z.enum(['external', 'demo']);
-const evaluatorErrorCode = z.enum(['INVALID_ELAPSED_TIME', 'INVALID_BODY_TYPE', 'INVALID_HTTP_STATUS']);
+const evaluatorErrorCode = z.enum(['INVALID_ELAPSED_TIME', 'INVALID_BODY_TYPE', 'INVALID_HTTP_STATUS',
+  'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE']);
 const transportErrorCode = z.enum(['DNS_FAILURE', 'TLS_FAILURE', 'CONNECTION_FAILURE', 'TIMEOUT']);
+const policyCode = z.literal('DESTINATION_DENIED');
 const ruleDiagnostic = z.strictObject({
   code: z.enum(['JSON_FIELD_MISSING', 'JSON_TYPE_MISMATCH', 'JSON_VALUE_MISMATCH']),
   ruleIndex: z.number().int().min(0).max(9),
@@ -12,14 +14,16 @@ const ruleDiagnostic = z.strictObject({
 const checkDiagnostic = z.strictObject({
   code: z.enum([
     'HTTP_STATUS_MISMATCH', 'LATENCY_LIMIT_EXCEEDED', 'JSON_BODY_EMPTY', 'JSON_BODY_INVALID',
-  ]).or(evaluatorErrorCode).or(transportErrorCode),
+  ]).or(evaluatorErrorCode).or(transportErrorCode).or(policyCode),
 });
 
 function hasConsistentEvidence({ elapsedMs, httpStatus, outcome, diagnostics }) {
   const hasHttpMeasurement = elapsedMs !== null && httpStatus !== null;
   const hasEvaluatorError = diagnostics.some(({ code }) => evaluatorErrorCode.safeParse(code).success);
   const hasTransportError = diagnostics.some(({ code }) => transportErrorCode.safeParse(code).success);
+  const hasPolicyError = diagnostics.some(({ code }) => code === 'DESTINATION_DENIED');
 
+  if (hasPolicyError) return outcome === 'policy_denied' && diagnostics.length === 1 && httpStatus === null;
   if (outcome === 'pass') return hasHttpMeasurement && diagnostics.length === 0;
   if (outcome === 'evaluation_error') return hasEvaluatorError && diagnostics.length === 1;
   if (outcome === 'fail') {
@@ -201,17 +205,28 @@ function missingReservationStatus(db, claim) {
 }
 
 // Execution preflight only. Completion repeats the ownership check inside its write transaction.
-export function inspectReservation(db, input) {
+export function inspectReservation(db, input, { includeEndpoint = false } = {}) {
   const claim = reservationClaimSchema.parse(input);
   const row = findReservation(db, claim);
   if (!row) return { status: missingReservationStatus(db, claim) };
-  return {
+  const result = {
     status: 'active',
     claim: {
       runId: row.run_id, source: row.source, monitorId: row.monitor_id, monitorRevision: row.monitor_revision,
       checkSequence: row.check_sequence, ownerToken: row.owner_token, processToken: row.process_token,
     },
   };
+  if (includeEndpoint && row.source === 'external') {
+    const endpoint = db.prepare(
+      'SELECT url, method, expected_status, max_response_time_ms, json_expectations FROM endpoints '
+      + 'WHERE id = ? AND monitor_revision = ? AND enabled = 1',
+    ).get(row.monitor_id, row.monitor_revision);
+    result.endpoint = endpoint ? {
+      url: endpoint.url, method: endpoint.method, expectedStatus: endpoint.expected_status,
+      maxResponseTimeMs: endpoint.max_response_time_ms, jsonExpectations: JSON.parse(endpoint.json_expectations),
+    } : null;
+  }
+  return result;
 }
 
 export function completeReservation(db, input) {
